@@ -38,6 +38,8 @@ class HostService : Service() {
         }
         api?.stop()
         api = null
+        bridge?.close()
+        bridge = null
         relay?.close()
         relay = null
         val prefs = getSharedPreferences("bf-host", MODE_PRIVATE)
