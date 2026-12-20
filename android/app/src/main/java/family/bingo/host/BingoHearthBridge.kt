@@ -236,6 +236,8 @@ class BingoHearthBridge(
                     .put("winType", claim.winType.name)
                     .put("ticketId", claim.ticketId ?: JSONObject.NULL)
                     .put("rowIndices", JSONArray(claim.rowIndices))
+                    .put("valid", claim.valid)
+                    .put("validationMessage", claim.validationMessage ?: JSONObject.NULL)
             } ?: JSONObject.NULL)
         val event = JSONObject()
             .put("kind", "event")
