@@ -104,6 +104,7 @@ class LocalBingoApiServer(
         }
     }
 
+    @Synchronized
     private fun route(method: String, path: String, body: JSONObject): JSONObject {
         if (method == "GET" && path == "/health") {
             return JSONObject()
@@ -198,9 +199,9 @@ class LocalBingoApiServer(
                 .put("connected", player.connected))
         }
         val called = JSONArray()
-        snapshot.calledNumbers.forEach(called::put)
+        snapshot.calledNumbers.forEach { number -> called.put(number) }
         val winners = JSONArray()
-        snapshot.winnerIds.forEach(winners::put)
+        snapshot.winnerIds.forEach { winnerId -> winners.put(winnerId) }
         val response = JSONObject()
             .put("roomCode", snapshot.roomCode)
             .put("sessionId", snapshot.sessionId)
