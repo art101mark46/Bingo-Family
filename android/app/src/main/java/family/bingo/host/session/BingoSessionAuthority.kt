@@ -192,12 +192,31 @@ class BingoSessionAuthority(
         session.game = engine.markNumber(session.game, playerId, number, marked)
     }
 
+    /** Unauthenticated snapshot retained for in-module tests only. Network callers must use an authenticated method. */
     @Synchronized
-    fun snapshot(roomCode: String, viewerPlayerId: String? = null): PlayerSessionSnapshot {
+    internal fun snapshot(roomCode: String, viewerPlayerId: String? = null): PlayerSessionSnapshot {
         val session = session(roomCode)
         val viewer = viewerPlayerId?.let { session.players[it] }
         if (viewerPlayerId != null) require(viewer != null) { "Player not found." }
-        val ticket = viewerPlayerId?.let { id -> session.game.players.firstOrNull { it.id == id }?.ticket }
+        return buildSnapshot(session, viewer)
+    }
+
+    @Synchronized
+    fun hostSnapshot(roomCode: String, hostToken: String): PlayerSessionSnapshot {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        return buildSnapshot(session, null)
+    }
+
+    @Synchronized
+    fun playerSnapshot(roomCode: String, playerId: String, playerToken: String): PlayerSessionSnapshot {
+        val session = session(roomCode)
+        val player = authenticatePlayer(session, playerId, playerToken)
+        return buildSnapshot(session, player)
+    }
+
+    private fun buildSnapshot(session: Session, viewer: PlayerRecord?): PlayerSessionSnapshot {
+        val ticket = viewer?.let { player -> session.game.players.firstOrNull { it.id == player.id }?.ticket }
         return PlayerSessionSnapshot(
             roomCode = session.roomCode,
             sessionId = session.sessionId,
