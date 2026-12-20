@@ -12,20 +12,15 @@ export function columnForNumber(number: number): number {
 
 export function isValidTicket(ticket: BingoTicket): boolean {
   if (!ticket.id || ticket.rows.length !== 3) return false;
-
   const allNumbers: number[] = [];
   const columnCounts = Array<number>(9).fill(0);
 
   for (const row of ticket.rows) {
-    if (row.length !== 9) return false;
-    const rowNumbers = row.filter((value): value is number => value !== null);
-    if (rowNumbers.length !== 5) return false;
-
+    if (row.length !== 9 || row.filter((value) => value !== null).length !== 5) return false;
     for (let column = 0; column < 9; column += 1) {
       const value = row[column];
       if (value === null || value === undefined) continue;
-      if (!Number.isInteger(value) || value < 1 || value > 90) return false;
-      if (columnForNumber(value) !== column) return false;
+      if (!Number.isInteger(value) || value < 1 || value > 90 || columnForNumber(value) !== column) return false;
       columnCounts[column] = (columnCounts[column] ?? 0) + 1;
       allNumbers.push(value);
     }
@@ -33,97 +28,75 @@ export function isValidTicket(ticket: BingoTicket): boolean {
 
   if (allNumbers.length !== 15 || new Set(allNumbers).size !== 15) return false;
   if (columnCounts.some((count) => count < 1 || count > 2)) return false;
-
   for (let column = 0; column < 9; column += 1) {
-    const values = ticket.rows
-      .map((row) => row[column])
-      .filter((value): value is number => value !== null);
+    const values = ticket.rows.map((row) => row[column]).filter((v): v is number => v !== null);
     if (values.length === 2 && values[0]! >= values[1]!) return false;
   }
-
   return true;
 }
 
-export function generateTicket(id = crypto.randomUUID()): BingoTicket {
-  // Select a valid 15-number distribution: each row has five numbers and
-  // every column has one or two numbers across the three rows.
-  const columns = Array.from({ length: 9 }, (_, column) => column);
+export function generateTicket(id = makeId()): BingoTicket {
+  // Choose six columns with two entries and three with one entry.
+  const doubled = new Set(shuffle(Array.from({ length: 9 }, (_, i) => i)).slice(0, 6));
   const rowColumns: number[][] = [[], [], []];
-  const counts = Array<number>(9).fill(0);
+  const columnRows: number[][] = Array.from({ length: 9 }, () => []);
 
-  // Randomly distribute 15 cells while respecting 1-2 cells per column
-  // and exactly five cells per row.
-  const shuffledColumns = shuffle(columns);
-  for (const column of shuffledColumns) {
-    const eligibleRows = shuffle([0, 1, 2]).filter(
-      (row) => rowColumns[row]!.length < 5 && (counts[column] ?? 0) < 2,
-    );
-    const row = eligibleRows[0];
-    if (row !== undefined) {
-      rowColumns[row]!.push(column);
-      counts[column] = (counts[column] ?? 0) + 1;
-    }
-  }
-
-  // Fill the remaining six cells, favouring columns still containing one cell.
-  while (rowColumns.some((row) => row.length < 5)) {
-    const row = rowColumns.findIndex((columnsForRow) => columnsForRow.length < 5);
-    const eligible = shuffle(columns).filter(
-      (column) => (counts[column] ?? 0) < 2 && !rowColumns[row]!.includes(column),
-    );
-    const column = eligible[0];
-    if (column === undefined) throw new Error("Unable to generate a valid ticket.");
-    rowColumns[row]!.push(column);
-    counts[column] = (counts[column] ?? 0) + 1;
-  }
-
-  const rows = rowColumns.map((selectedColumns) => {
-    const row: (number | null)[] = Array(9).fill(null);
-    for (const column of selectedColumns) {
-      const start = column === 0 ? 1 : column * 10;
-      const end = column === 8 ? 90 : column * 10 + 9;
-      const used = new Set<number>();
-      for (const otherRow of rowColumns) {
-        if (otherRow.includes(column)) {
-          const index = rowColumns.indexOf(otherRow);
-          const existing = (rowsPlaceholder[index] as (number | null)[] | undefined)?.[column];
-          if (typeof existing === "number") used.add(existing);
+  // Backtracking assigns every column's one/two cells to rows, exactly five per row.
+  const order = shuffle(Array.from({ length: 9 }, (_, i) => i)).sort(
+    (a, b) => Number(doubled.has(b)) - Number(doubled.has(a)),
+  );
+  const assign = (position: number): boolean => {
+    if (position === order.length) return rowColumns.every((row) => row.length === 5);
+    const column = order[position]!;
+    const needed = doubled.has(column) ? 2 : 1;
+    const candidates = shuffle([0, 1, 2]);
+    const choose = (start: number, selected: number[]): boolean => {
+      if (selected.length === needed) {
+        for (const row of selected) {
+          rowColumns[row]!.push(column);
+          columnRows[column]!.push(row);
         }
+        if (assign(position + 1)) return true;
+        for (const row of selected) {
+          rowColumns[row]!.pop();
+          columnRows[column]!.pop();
+        }
+        return false;
       }
-      const candidates = shuffle(Array.from({ length: end - start + 1 }, (_, i) => start + i))
-        .filter((number) => !used.has(number));
-      row[column] = candidates[0]!;
-    }
-    return row;
-  });
+      for (let i = start; i < candidates.length; i += 1) {
+        const row = candidates[i]!;
+        if (rowColumns[row]!.length >= 5) continue;
+        if (choose(i + 1, [...selected, row])) return true;
+      }
+      return false;
+    };
+    return choose(0, []);
+  };
+  if (!assign(0)) return generateTicket(id);
 
-  // Sort values top-to-bottom within each column.
+  const rows = Array.from({ length: 3 }, () => Array<number | null>(9).fill(null));
   for (let column = 0; column < 9; column += 1) {
-    const occupied = rows
-      .map((row, index) => ({ index, value: row[column] }))
-      .filter((entry): entry is { index: number; value: number } => typeof entry.value === "number")
-      .sort((a, b) => a.value - b.value);
-    occupied.forEach((entry, index) => {
-      rows[entry.index]![column] = entry.value;
-    });
+    const start = column === 0 ? 1 : column * 10;
+    const end = column === 8 ? 90 : column * 10 + 9;
+    const values = shuffle(Array.from({ length: end - start + 1 }, (_, i) => start + i))
+      .slice(0, columnRows[column]!.length)
+      .sort((a, b) => a - b);
+    columnRows[column]!.forEach((row, index) => { rows[row]![column] = values[index]!; });
   }
 
-  const ticket: BingoTicket = {
-    id,
-    rows: rows as unknown as BingoTicket["rows"],
-  };
-  if (!isValidTicket(ticket)) return generateTicket(id);
-  return ticket;
+  const ticket: BingoTicket = { id, rows: rows as unknown as BingoTicket["rows"] };
+  return isValidTicket(ticket) ? ticket : generateTicket(id);
 }
 
 function shuffle<T>(items: readonly T[]): T[] {
   const result = [...items];
-  for (let index = result.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [result[index], result[swapIndex]] = [result[swapIndex]!, result[index]!];
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j]!, result[i]!];
   }
   return result;
 }
 
-// Mutable construction scratch space is local to generateTicket.
-const rowsPlaceholder: (number | null)[][] = [];
+function makeId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `ticket-${Math.random().toString(36).slice(2)}`;
+}
