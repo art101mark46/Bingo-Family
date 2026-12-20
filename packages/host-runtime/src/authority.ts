@@ -240,10 +240,13 @@ export class BingoSessionAuthority {
 
   private emit(session: SessionRecord, event: ServerEvent): GameEnvelope<EventEnvelope> {
     session.sequence += 1;
+    const safeEvent: ServerEvent = event.type === "game.updated"
+      ? { ...event, game: { ...event.game, players: event.game.players.map(({ id: playerId, name, connected }) => ({ id: playerId, name, connected })) } }
+      : event;
     return {
       kind: "event", version: GAME_ENVELOPE_VERSION, gameId: GAME_ID,
       sessionId: session.sessionId, eventId: id(),
-      payload: { protocolVersion: NETWORK_PROTOCOL_VERSION, sequence: session.sequence, emittedAt: Date.now(), event },
+      payload: { protocolVersion: NETWORK_PROTOCOL_VERSION, sequence: session.sequence, emittedAt: Date.now(), event: safeEvent },
     };
   }
   private broadcast(session: SessionRecord, events: readonly GameEnvelope<EventEnvelope>[]): void {
