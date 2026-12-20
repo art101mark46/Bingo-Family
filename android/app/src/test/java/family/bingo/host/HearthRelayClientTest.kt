@@ -3,7 +3,6 @@ package family.bingo.host
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.WebSocketListener
-import okio.ByteString
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,12 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
 class HearthRelayClientTest {
     @Test fun connectsSubscribesPublishesAndReceivesMessagesUsingHearthV1Frames() {
         val server = MockWebServer()
-        val serverSocket = AtomicReference<okhttp3.WebSocket?>()
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
-            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
-                serverSocket.set(webSocket)
-            }
-
             override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                 val frame = JSONObject(text)
                 when (frame.optString("t")) {
