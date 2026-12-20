@@ -17,7 +17,7 @@ A mobile-first, multiplayer British 90-ball bingo game for family and friends.
 
 ## Development status
 
-The project has its 90-ball engine, initial web shell, networking provider contract and versioned client/host protocol in place. The local multiplayer architecture is documented in [Local Multiplayer Architecture](docs/LOCAL_MULTIPLAYER_ARCHITECTURE.md). The Hearth adapter and host runtimes are not implemented yet; the next milestone is a working LAN session with two browser devices.
+The project has its 90-ball engine, initial web shell, versioned networking protocol, a source-verified Hearth adapter and the first authoritative session/host coordinator. The implementation is in progress: the private-LAN HTTP admission service, runnable Node bootstrap and lobby UI integration are still outstanding. See [LAN Host Runtime](docs/LAN_HOST_RUNTIME.md) and [Local Multiplayer Architecture](docs/LOCAL_MULTIPLAYER_ARCHITECTURE.md).
 
 ## Technology
 
@@ -74,6 +74,7 @@ packages/
   bingo-engine/        Pure 90-ball rules and game state
   networking/          Transport-neutral multiplayer contract and protocol
   networking-mock/     Local development adapter
+  host-runtime/        Authoritative Bingo session and Node host coordinator
 docs/
   LOCAL_MULTIPLAYER_ARCHITECTURE.md
 ```

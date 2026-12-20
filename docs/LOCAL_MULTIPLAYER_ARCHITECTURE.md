@@ -56,7 +56,7 @@ A room code alone cannot magically route a phone to a host on an isolated LAN. T
 - A dropped device is treated as a transport event; Bingo Family applies its own player reconnect grace period.
 - Host shutdown ends the session unless a future explicit host-migration feature is implemented. Do not imply automatic host migration.
 - Persisting a session across a host process restart is a later reliability feature; the initial offline implementation keeps state in host memory and supports client reconnects while the host remains running.
-- The adapter must not assume the SDK's `reconnected` event fires after subscription restoration until Hearth confirms and tests that readiness guarantee.
+- Hearth SDK 0.1.0 emits `reconnected` before its automatic subscription acknowledgement. The Bingo Family adapter explicitly awaits `subscribe(channel)` before reporting ready, then the client requests a fresh snapshot.
 
 ## Security and privacy
 
@@ -72,13 +72,12 @@ A room code alone cannot magically route a phone to a host on an isolated LAN. T
 ## Implementation sequence
 
 1. Stabilise CI and the shared Bingo Family protocol types.
-2. Confirm the actual public Hearth SDK distribution/release and host-runtime APIs before writing the adapter; do not guess SDK method names or package availability.
-3. Confirm the SDK reconnect/subscription-restoration readiness semantics with the Hearth maintainer.
-4. Implement the Hearth adapter against the documented @hearth/client API and generic application envelope.
-5. Implement a Bingo Family Node host process as the first authoritative reference host.
-6. Connect the web lobby to that provider and test two browser devices on a private LAN using both Node and Android Hearth relays.
-7. Test travel-router and hotspot topologies, including client isolation and reconnect cases.
-8. Add the internet provider behind the same provider interface, with a separately secured transport.
+2. Implement the Hearth adapter against the source-verified `@hearth/client` 0.1.0 API and generic application envelope (complete; live interoperability tests remain).
+3. Implement the authoritative session core and Node-side coordinator (first slice complete; private-LAN HTTP admission listener and runnable service bootstrap remain).
+4. Confirm the supported SDK distribution/release route with the Hearth maintainer before pinning an installable dependency.
+5. Connect the web lobby to the provider and test two browser devices on a private LAN using both Node and Android Hearth relays.
+6. Test travel-router and hotspot topologies, including client isolation and reconnect cases.
+7. Add the internet provider behind the same provider interface, with a separately secured transport.
 
 ## Explicit platform limitation
 

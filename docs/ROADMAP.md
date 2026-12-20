@@ -12,14 +12,17 @@
 - [ ] Confirm CI is green
 
 ## Milestone 2 — Hearth local host and LAN sessions
-- Confirm and pin the real Hearth SDK/runtime APIs
-- Node.js host runtime for Windows, Linux and macOS
-- Android native host runtime using Hearth's Android host capability
-- Local session creation, random join credentials and short room codes
-- QR join URL containing a direct LAN address
-- Travel-router and hotspot support
-- LAN discovery as an optional convenience, with direct-address fallback
-- Client snapshot, ordered events and reconnect support
+- [x] Confirm the Hearth SDK public API shape and reconnect subscription-ack timing from source
+- [x] Implement the transport-neutral Hearth adapter boundary
+- [x] Implement authoritative session core, random player credentials, host authorization and event sequencing
+- [x] Implement command deduplication and snapshot response
+- [x] Add Node-side host coordinator with injected Hearth SDK client factory
+- [ ] Confirm supported SDK package distribution and pin an installable release/commit
+- [ ] Add private-LAN HTTP join/admission API and runnable Node service bootstrap
+- [ ] Add QR join URL containing a direct LAN address
+- [ ] Complete travel-router and hotspot support and real-device testing
+- [ ] LAN discovery as an optional convenience, with direct-address fallback
+- [x] Client snapshot and ordered event foundations; complete reconnect flow in the UI
 
 ## Milestone 3 — Lobby and first playable cross-device session
 - Create/join room UI
