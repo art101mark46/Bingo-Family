@@ -50,6 +50,7 @@ class BingoEventSequenceTracker(
                     return@execute
                 }
                 applyOne(sequence, event)
+                drainContiguousEvents()
             } catch (error: Throwable) {
                 onError(error)
             }
