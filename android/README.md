@@ -1,6 +1,6 @@
 # Bingo Family Android host spike
 
-The Android foreground service now owns the native Kotlin Bingo session authority and exposes a small LAN HTTP API. This is an integration milestone, not yet a complete multi-device playable client.
+The Android foreground service now owns the native Kotlin Bingo session authority and exposes a small LAN HTTP API. The Android host serves an embedded browser interface to the local network. This is the first end-to-end phone join/play slice; physical-device testing is still required.
 
 ## What it currently does
 
@@ -9,6 +9,9 @@ The Android foreground service now owns the native Kotlin Bingo session authorit
 - Owns an in-memory `BingoSessionAuthority` for the lifetime of the service.
 - Exposes a LAN HTTP API on port 8091 for room creation, player admission, readiness, game start, manual/automatic number calling, marking, pause/resume, close and authenticated snapshots.
 - Returns host snapshots without a ticket, and player snapshots with only that player's private ticket.
+- Serves the embedded host dashboard at `/host` and the player join/game page at `/`.
+- Generates QR invitations on the Android host; the QR contains the LAN URL and room code, never the host token.
+- Supports browser-based joining, readiness, private ticket display, marking called numbers, manual/automatic calling, pause/resume and host-only or host-and-player modes.
 
 ## Hearth game protocol
 
@@ -38,24 +41,24 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 
 ## Current limitations
 
-- The sequence tracker is a reusable Android component, but no phone-friendly player application is wired to it yet.
-- Phone-friendly room creation/join UI, QR code, or served web client.
-- Player-facing join/play UI and QR invite link.
-- Persistence if Android kills the service/process; the current in-memory session is lost if the host process dies.
-- Physical-device interoperability testing.
+- The browser client currently refreshes authenticated snapshots by polling; the sequenced event tracker is not yet wired into this browser client.
+- Host sessions remain in memory and are lost if Android kills the host service/process.
+- Physical Android-to-Android and Android-to-iOS device testing is still outstanding.
 
 
 ## Run
 
 Open the `android` directory in Android Studio and run the `app` configuration on an Android 8.0+ device. Start the Hearth Android app and its relay first. On the BF host screen, enter the relay address (for example `ws://192.168.4.1:8080`) and optional relay passcode, then start the host service.
 
-From another device on the same Wi-Fi/hotspot, open:
+After the service reports that Hearth is connected, tap **Open host dashboard** in the Android app. Create a room, choose whether the host also gets a ticket, and show the QR code. Players scan the QR code with their phone camera; the browser page opens on the host phone's LAN address. All devices must be on the same Wi-Fi network or hotspot.
+
+For a manual connectivity check, from another device on the same Wi-Fi/hotspot, open:
 
 ```text
 http://<android-host-ip>:8091/health
 ```
 
-A successful relay connection reports `"relayConnected":true`. Use the host phone's actual LAN address, not `localhost`, on the second device. Android hotspot client isolation and firewall behaviour vary by device/vendor and must be tested.
+A successful relay connection reports `"relayConnected":true`. The host dashboard itself opens at `http://127.0.0.1:8091/host` on the host phone. The QR code uses the host's detected LAN IPv4 address, not localhost. Android hotspot client isolation and firewall behaviour vary by device/vendor and must be tested.
 
 ## Local session API (development only)
 

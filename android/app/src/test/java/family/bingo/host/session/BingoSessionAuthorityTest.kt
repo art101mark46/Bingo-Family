@@ -49,6 +49,20 @@ class BingoSessionAuthorityTest {
         authority.markNumber(host.roomCode, host.playerId, host.playerToken, called, true)
     }
 
+    @Test fun lobbyRemainsOpenWhenAnEarlyPlayerMarksReady() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val first = authority.joinSession(host.roomCode, "First")
+        authority.setPlayerReady(host.roomCode, first.playerId, first.playerToken, true)
+
+        // A later guest must still be able to join after the first guest is ready.
+        val second = authority.joinSession(host.roomCode, "Second")
+        authority.setPlayerReady(host.roomCode, second.playerId, second.playerToken, true)
+        authority.startGame(host.roomCode, host.hostToken)
+
+        assertEquals(GamePhase.PLAYING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
+    }
+
     @Test fun hostOnlyDoesNotCountTowardMinimumPlayerCount() {
         val authority = BingoSessionAuthority()
         val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)

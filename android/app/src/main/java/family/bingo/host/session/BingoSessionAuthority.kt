@@ -145,12 +145,10 @@ class BingoSessionAuthority(
             "Ready status can only change in the lobby."
         }
         val player = authenticatePlayer(session, playerId, playerToken)
+        // Readiness is a player flag, not a signal to close admission. Keep the
+        // lobby open until the host explicitly starts the game so late joiners can
+        // still enter after an earlier player marks themselves ready.
         player.ready = ready
-        if (session.players.values.all { it.ready }) {
-            session.game = engine.setReady(session.game)
-        } else if (session.game.phase == GamePhase.READY) {
-            session.game = session.game.copy(phase = GamePhase.LOBBY)
-        }
     }
 
     @Synchronized

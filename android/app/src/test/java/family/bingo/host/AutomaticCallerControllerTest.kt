@@ -62,8 +62,7 @@ class AutomaticCallerControllerTest {
 
     private fun createPlayingRoom(authority: BingoSessionAuthority): Pair<String, String> {
         val host = authority.createSession("Host", HostParticipation.HOST_ONLY)
-        // Admit everyone before readiness; the authority closes the lobby once all
-        // currently admitted players are ready.
+        // Admit both players before starting; readiness no longer closes admission.
         val player = authority.joinSession(host.roomCode, "Player")
         val second = authority.joinSession(host.roomCode, "Player 2")
         authority.setPlayerReady(host.roomCode, player.playerId, player.playerToken, true)
