@@ -36,18 +36,14 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 
 **Private tickets are never published to the shared Hearth channel.** Players retrieve their own ticket through the authenticated player snapshot endpoint. The shared event contains lobby/game phase, player roster, called numbers, remaining count and winners only.
 
-## What is not implemented yet
+## Current limitations
 
+- The sequence tracker is a reusable Android component, but no phone-friendly player application is wired to it yet.
 - Phone-friendly room creation/join UI, QR code, or served web client.
-- Client-side sequence tracking and automatic gap detection/recovery are not yet implemented. The authenticated snapshot endpoint now returns `eventSequence`, captured atomically against the host event queue, as the resume point after reconnect.
-- Persistence if Android kills the service/process.
 - Automatic number caller.
+- Persistence if Android kills the service/process; the current in-memory session is lost if the host process dies.
 - Physical-device interoperability testing.
-- No phone-friendly room creation/join UI, QR code, or served web client.
-- No automatic number caller.
-- No reconnect recovery, event sequence replay or persistence.
-- If Android kills the service/process, its in-memory sessions are lost.
-- No physical-device interoperability test has yet been completed.
+
 
 ## Run
 
