@@ -24,7 +24,7 @@ interface PlayerRecord {
 interface SessionRecord {
   readonly roomCode: string; readonly sessionId: string; readonly channel: string;
   readonly hostPlayerId: string; readonly players: Map<string, PlayerRecord>;
-  readonly tokens: Map<string, string>; readonly processedCommands: Set<string>;
+  readonly tokens: Map<string, string>; readonly processedCommands: Set<string>; readonly processedDraws: Map<string, number>;
   game: GameState; sequence: number; closed: boolean;
 }
 export interface AuthorityResult {
@@ -62,7 +62,7 @@ export class BingoSessionAuthority {
     this.sessions.set(roomCode, {
       roomCode, sessionId, channel, hostPlayerId,
       players: new Map([[hostPlayerId, host]]), tokens: new Map([[hostPlayerId, token]]),
-      processedCommands: new Set(), game, sequence: 0, closed: false,
+      processedCommands: new Set(), processedDraws: new Map(), game, sequence: 0, closed: false,
     });
     return { roomCode, sessionId, channel, playerId: hostPlayerId, playerToken: token, isHost: true };
   }
@@ -183,12 +183,21 @@ export class BingoSessionAuthority {
     this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
   }
 
-  drawNextNumber(roomCode: string, playerId: string, token: string): number {
+  drawNextNumber(roomCode: string, playerId: string, token: string, commandId: string): number {
     const session = this.requireSession(roomCode);
     const player = this.authenticatePlayer(session, playerId, token);
     if (player.id !== session.hostPlayerId) throw new Error("Only the host can call numbers.");
+    if (typeof commandId !== "string" || commandId.length < 8 || commandId.length > 128) throw new Error("Invalid draw command ID.");
+    const key = `${player.id}:${commandId}`;
+    const previous = session.processedDraws.get(key);
+    if (previous !== undefined) return previous;
     session.game = drawGameNumber(session.game);
     const number = session.game.calledNumbers[session.game.calledNumbers.length - 1]!;
+    session.processedDraws.set(key, number);
+    if (session.processedDraws.size > 1000) {
+      const oldest = session.processedDraws.keys().next().value as string | undefined;
+      if (oldest) session.processedDraws.delete(oldest);
+    }
     this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
     return number;
   }
