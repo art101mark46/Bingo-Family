@@ -25,6 +25,7 @@ class LocalBingoApiServer(
     private val authority: BingoSessionAuthority,
     private val relay: HearthRelayClient,
     private val bridge: BingoHearthBridge,
+    private val automaticCaller: AutomaticCallerController,
     private val port: Int = 8091,
 ) {
     private val active = AtomicBoolean(false)
@@ -213,6 +214,19 @@ class LocalBingoApiServer(
                 bridge.publishCurrentState(roomCode, "draw")
                 return JSONObject().put("number", number)
             }
+            "auto-call-start" -> {
+                automaticCaller.start(
+                    roomCode,
+                    body.optString("hostToken", ""),
+                    body.optLong("intervalMs", 5_000L),
+                )
+                return JSONObject().put("ok", true).put("automaticCalling", true)
+            }
+            "auto-call-stop" -> {
+                authority.hostSnapshot(roomCode, body.optString("hostToken", ""))
+                automaticCaller.stop(roomCode)
+                return JSONObject().put("ok", true).put("automaticCalling", false)
+            }
             "pause" -> {
                 authority.pauseGame(roomCode, body.optString("hostToken", ""))
                 bridge.publishCurrentState(roomCode, "pause")
@@ -227,6 +241,8 @@ class LocalBingoApiServer(
                 bridge.publishCurrentState(roomCode, "mark")
             }
             "close" -> {
+                authority.hostSnapshot(roomCode, body.optString("hostToken", ""))
+                automaticCaller.stop(roomCode)
                 authority.closeSession(roomCode, body.optString("hostToken", ""))
                 bridge.unregisterSession(roomCode)
                 if (HostStatus.activeRoomCode.get() == roomCode) {

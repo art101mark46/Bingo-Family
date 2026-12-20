@@ -14,6 +14,7 @@ class HostService : Service() {
     private var api: LocalBingoApiServer? = null
     private var authority: BingoSessionAuthority? = null
     private var bridge: BingoHearthBridge? = null
+    private var automaticCaller: AutomaticCallerController? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +39,8 @@ class HostService : Service() {
         }
         api?.stop()
         api = null
+        automaticCaller?.close()
+        automaticCaller = null
         bridge?.close()
         bridge = null
         relay?.close()
@@ -70,12 +73,16 @@ class HostService : Service() {
         )
         gameBridge = BingoHearthBridge(sessionAuthority) { channel, message -> hearth.publish(channel, message) }
         bridge = gameBridge
+        val caller = AutomaticCallerController(sessionAuthority, { roomCode, reason -> gameBridge.publishCurrentState(roomCode, reason) })
+        automaticCaller = caller
         relay = hearth.also { it.connect() }
-        if (api == null) api = LocalBingoApiServer(sessionAuthority, hearth, gameBridge).also { it.start() }
+        if (api == null) api = LocalBingoApiServer(sessionAuthority, hearth, gameBridge, caller).also { it.start() }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        automaticCaller?.close()
+        automaticCaller = null
         relay?.close()
         api?.stop()
         bridge?.close()
