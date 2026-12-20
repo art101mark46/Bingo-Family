@@ -84,6 +84,33 @@ class BingoSessionAuthorityTest {
         )
     }
 
+    @Test fun hostSnapshotRequiresValidHostToken() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        assertEquals(host.roomCode, authority.hostSnapshot(host.roomCode, host.hostToken).roomCode)
+        assertThrows(IllegalStateException::class.java) {
+            authority.hostSnapshot(host.roomCode, "invalid-token")
+        }
+    }
+
+    @Test fun playerSnapshotRequiresValidTokenAndReturnsOnlyThatPlayersTicket() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val first = authority.joinSession(host.roomCode, "First")
+        val second = authority.joinSession(host.roomCode, "Second")
+
+        val firstSnapshot = authority.playerSnapshot(first.roomCode, first.playerId, first.playerToken)
+        assertEquals(first.playerId, firstSnapshot.yourPlayerId)
+        assertNotNull(firstSnapshot.yourTicket)
+        assertThrows(IllegalStateException::class.java) {
+            authority.playerSnapshot(first.roomCode, first.playerId, "invalid-token")
+        }
+        assertNotEquals(
+            firstSnapshot.yourTicket,
+            authority.playerSnapshot(second.roomCode, second.playerId, second.playerToken).yourTicket,
+        )
+    }
+
     @Test fun invalidHostAndPlayerTokensAreRejected() {
         val authority = BingoSessionAuthority()
         val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
