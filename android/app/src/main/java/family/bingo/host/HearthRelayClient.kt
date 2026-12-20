@@ -51,9 +51,20 @@ class HearthRelayClient(
 
     private fun openSocket() {
         if (manuallyClosed) return
-        val url = endpoint.trim().let { if (it.endsWith("/ws")) it else it.trimEnd('/') + "/ws" }
+        val websocketUrl = endpoint.trim().let { if (it.endsWith("/ws")) it else it.trimEnd('/') + "/ws" }
+        val httpUrl = when {
+            websocketUrl.startsWith("ws://", ignoreCase = true) -> "http://" + websocketUrl.substring(5)
+            websocketUrl.startsWith("wss://", ignoreCase = true) -> "https://" + websocketUrl.substring(6)
+            else -> websocketUrl
+        }
         onState(if (reconnectAttempt == 0) "connecting" else "reconnecting", null)
-        val request = Request.Builder().url(url).build()
+        val request = try {
+            Request.Builder().url(httpUrl).build()
+        } catch (error: Exception) {
+            manuallyClosed = true
+            onState("error", "Invalid Hearth relay URL: ${error.message}")
+            return
+        }
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val hello = JSONObject()
