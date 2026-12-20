@@ -1,4 +1,4 @@
-import type { GameState, WinType } from "@bingo/bingo-engine";
+import type { BingoTicket, GameState, WinType } from "@bingo/bingo-engine";
 
 /** Increment when the typed Bingo Family command/event payloads change incompatibly. */
 export const NETWORK_PROTOCOL_VERSION = 1 as const;
@@ -21,12 +21,21 @@ export interface SessionPlayer {
   readonly ready: boolean;
 }
 
+/** Per-viewer game player data. A ticket is sent only to its owner. */
+export interface SessionGamePlayer {
+  readonly id: string;
+  readonly name: string;
+  readonly connected: boolean;
+  readonly ticket?: BingoTicket;
+  readonly markedNumbers?: readonly number[];
+}
+
 export interface SessionSnapshot {
   readonly protocolVersion: typeof NETWORK_PROTOCOL_VERSION;
   readonly roomCode: string;
   readonly hostPlayerId: string;
   readonly players: readonly SessionPlayer[];
-  readonly game: GameState;
+  readonly game: Omit<GameState, "players"> & { readonly players: readonly SessionGamePlayer[] };
   readonly eventSequence: number;
 }
 
@@ -74,6 +83,7 @@ export function isProtocolEnvelope(value: unknown): value is { readonly protocol
     && typeof value.protocolVersion === "number";
 }
 
+/** Validate the common game envelope before dispatching its payload. */
 export function isGameEnvelope(value: unknown): value is GameEnvelope {
   if (typeof value !== "object" || value === null) return false;
   const item = value as Record<string, unknown>;
