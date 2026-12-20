@@ -12,13 +12,13 @@ import java.util.concurrent.TimeUnit
 
 class AutomaticCallerControllerTest {
     @Test fun automaticallyCallsNumbersAndPublishesEachState() {
-        val authority = readyPlayingAuthority()
+        val authority = BingoSessionAuthority()
         val credentials = createPlayingRoom(authority)
         val published = CopyOnWriteArrayList<String>()
         val caller = AutomaticCallerController(authority, { room, reason -> published.add("$room:$reason") })
         try {
             caller.start(credentials.first, credentials.second, 1_000)
-            await { authority.hostSnapshot(credentials.first, credentials.second).calledNumbers.size == 1 }
+            await { authority.hostSnapshot(credentials.first, credentials.second).calledNumbers.size == 1 && published.size == 1 }
             assertEquals(listOf("${credentials.first}:automatic-draw"), published.toList())
         } finally {
             caller.close()
@@ -28,7 +28,6 @@ class AutomaticCallerControllerTest {
     @Test fun pausedGameDoesNotDrawAndResumesOnHostResume() {
         val authority = BingoSessionAuthority()
         val credentials = createPlayingRoom(authority)
-        authority.pauseGame(credentials.first, credentials.second)
         val caller = AutomaticCallerController(authority, { _, _ -> })
         try {
             // Start requires PLAYING; start before pause to exercise pause-aware ticks.
@@ -61,8 +60,6 @@ class AutomaticCallerControllerTest {
             caller.close()
         }
     }
-
-    private fun readyPlayingAuthority(): BingoSessionAuthority = BingoSessionAuthority()
 
     private fun createPlayingRoom(authority: BingoSessionAuthority): Pair<String, String> {
         val host = authority.createSession("Host", HostParticipation.HOST_ONLY)
