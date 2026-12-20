@@ -85,7 +85,6 @@ class BingoHearthBridgeTest {
         val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
         val player = authority.joinSession(host.roomCode, "Player")
         val published = CountDownLatch(1)
-        val channel = "bf1.${host.sessionId}"
         val bridge = BingoHearthBridge(authority) { _, _ ->
             published.countDown()
             CompletableFuture.completedFuture("snapshot-test")
@@ -93,10 +92,10 @@ class BingoHearthBridgeTest {
         bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
         try {
             bridge.publishCurrentState(host.roomCode, "player-joined")
-            assertTrue(published.await(3, TimeUnit.SECONDS))
             val result = bridge.snapshotAtCurrentSequence(host.roomCode) {
                 authority.playerSnapshot(host.roomCode, player.playerId, player.playerToken)
             }
+            assertTrue("Snapshot barrier should drain earlier queued publication", published.await(3, TimeUnit.SECONDS))
             assertEquals(1L, result.sequence)
             assertEquals(player.playerId, result.snapshot.yourPlayerId)
             assertTrue(result.snapshot.yourTicket != null)
