@@ -43,3 +43,25 @@ From this directory with Android SDK installed:
 ```bash
 gradle :app:assembleDebug
 ```
+
+
+## Native game rules foundation
+
+The Android app now contains a platform-independent Kotlin implementation of the 90-ball game rules in `family.bingo.host.game`:
+
+- Ticket generation and validation (three rows, five numbers per row, valid 1–90 columns).
+- Lobby/player setup and game phase transitions.
+- Number drawing without repeats.
+- Player ticket marking with called-number and own-ticket validation.
+- Pause/resume.
+- Line, two-line and full-house claim validation and resolution.
+
+The TypeScript implementation in `packages/bingo-engine` remains the behavioural reference. The Kotlin unit tests cover shared rule scenarios, but this is an initial parity suite rather than a formal exhaustive equivalence proof.
+
+Run the JVM tests with:
+
+```bash
+gradle :app:testDebugUnitTest
+```
+
+**Scope boundary:** this adds the native game rules only. It does not yet add Kotlin session authority, room/player credentials, host-only versus host-and-player admission, Hearth publish/subscribe, snapshots, or automatic calling. Those belong in the next implementation slice after this rules layer is validated.
