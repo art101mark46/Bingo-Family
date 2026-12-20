@@ -90,6 +90,17 @@ class HearthRelayClient(
                 scheduleReconnect(t.message ?: "Hearth connection failed")
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // Start recovery as soon as the peer initiates a close handshake.
+                // Waiting for onClosed can leave the host appearing connected while
+                // OkHttp completes the close exchange.
+                if (socket !== webSocket || manuallyClosed) return
+                connected = false
+                socket = null
+                failPending("Hearth is closing ($code): $reason")
+                scheduleReconnect("Hearth is closing ($code): $reason")
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (socket !== webSocket || manuallyClosed) return
                 connected = false
