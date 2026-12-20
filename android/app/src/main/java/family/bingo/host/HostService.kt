@@ -31,6 +31,10 @@ class HostService : Service() {
         if (HostStatus.running.get() && HostStatus.relayUrl.get() == endpoint && relay != null) {
             return START_STICKY
         }
+        if (HostStatus.running.get() && HostStatus.activeRoomCode.get().isNotBlank()) {
+            HostStatus.lastError.set("Stop the active Bingo room before changing the Hearth relay.")
+            return START_STICKY
+        }
         api?.stop()
         api = null
         relay?.close()
