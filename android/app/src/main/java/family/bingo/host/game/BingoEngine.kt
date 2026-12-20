@@ -74,7 +74,7 @@ class BingoEngine(private val random: Random = Random.Default) {
 
     fun columnForNumber(number: Int): Int {
         require(number in 1..90) { "Bingo numbers must be integers from 1 to 90." }
-        return minOf(8, (number - 1) / 10)
+        return if (number <= 9) 0 else minOf(8, number / 10)
     }
 
     fun addPlayer(state: GameState, player: BingoPlayer): GameState {
