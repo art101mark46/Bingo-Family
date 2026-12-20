@@ -55,6 +55,7 @@ data class PlayerSessionSnapshot(
     val allowMultipleWinners: Boolean = true,
     val pendingClaim: PendingClaim? = null,
     val winningStage: WinType = WinType.LINE,
+    val rematchVotes: Map<String, Boolean> = emptyMap(),
 )
 
 /**
@@ -86,6 +87,7 @@ class BingoSessionAuthority(
         var game: GameState,
         var highlightCalledNumbers: Boolean = true,
         var calledNumbersDisplay: String = "ROLLING",
+        val rematchVotes: MutableMap<String, Boolean> = linkedMapOf(),
     )
 
     private val sessions = linkedMapOf<String, Session>()
@@ -291,7 +293,45 @@ class BingoSessionAuthority(
             allowMultipleWinners = session.game.allowMultipleWinners,
             pendingClaim = session.game.pendingClaim,
             winningStage = session.game.winningStage,
+            rematchVotes = session.rematchVotes.toMap(),
         )
+    }
+
+    @Synchronized
+    fun voteRematch(roomCode: String, playerId: String, playerToken: String, continuePlaying: Boolean) {
+        val session = session(roomCode)
+        check(session.game.phase == GamePhase.COMPLETED) { "A rematch vote is only available after a Full House." }
+        authenticatePlayer(session, playerId, playerToken)
+        session.rematchVotes[playerId] = continuePlaying
+    }
+
+    @Synchronized
+    fun startRematch(roomCode: String, hostToken: String) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        check(session.game.phase == GamePhase.COMPLETED) { "The current game has not finished." }
+        val continuing = session.players.values.filter { session.rematchVotes[it.id] == true }
+        check(continuing.size >= 2) { "At least two players must choose to continue." }
+        val nextPlayers = linkedMapOf<String, PlayerRecord>()
+        var nextGame = engine.createGame(session.game.allowMultipleWinners)
+        val existing = mutableSetOf<String>()
+        continuing.forEach { player ->
+            val tickets = generateUniqueTickets(
+                session.game.players.firstOrNull { it.id == player.id }?.tickets?.size ?: 1,
+                existing, player.id,
+            )
+            tickets.forEach { existing.add(ticketSignature(it)) }
+            nextGame = engine.addPlayer(nextGame, BingoPlayer(
+                id = player.id, name = player.name, ticket = tickets.first(),
+                connected = player.connected, additionalTickets = tickets.drop(1),
+            ))
+            player.ready = false
+            nextPlayers[player.id] = player
+        }
+        session.players.clear()
+        session.players.putAll(nextPlayers)
+        session.rematchVotes.clear()
+        session.game = nextGame
     }
 
     @Synchronized
