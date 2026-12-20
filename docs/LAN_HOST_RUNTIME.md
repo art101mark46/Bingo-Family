@@ -1,41 +1,53 @@
 # Bingo Family LAN host runtime
 
-## Implemented first slice
+## Implemented foundation
 
-- `@bingo/host-runtime` owns six-digit room codes, opaque session/channel IDs, player admission tokens, device binding, host-only authorization, authoritative 90-ball game state, command deduplication and monotonically increasing host event sequences.
-- `@bingo/networking` includes a Hearth adapter based on the verified `@hearth/client` 0.1.0 public API.
-- Every message uses the agreed `GameEnvelope` (`kind`, `version`, `gameId`, `sessionId`, `eventId`, `payload`) and one `bf1.<opaque-session-id>` channel per session.
-- The adapter exposes the sender's Hearth device UUID to the host authority. The authority only trusts it after the separate admission operation binds a valid player token to that UUID.
-- The adapter handles Hearth 0.1.0 reconnect readiness correctly: the SDK emits `reconnected` before automatic subscription acknowledgement, so the adapter explicitly awaits `subscribe(channel)` before notifying consumers that it is ready.
-- Snapshot requests produce a complete authoritative snapshot with the corresponding host event sequence. Client-side `EventSequenceTracker` detects duplicates and gaps.
+- The host runtime owns room codes, opaque session/channel IDs, player admission tokens, device binding, host-only authorization, authoritative game state, command deduplication and event sequencing.
+- The networking package includes the adapter for the reviewed Hearth 0.1.0 SDK API and waits for subscription acknowledgement after reconnect.
 
-## Node service boundary
+## Node LAN host service
 
-`BingoHostRuntime` coordinates one authoritative session process with an injected Hearth SDK client factory. It exposes room creation, joining, device admission, snapshot retrieval and shutdown for a Node service to call. It deliberately does not open an HTTP listener or expose a public endpoint.
+The initial runnable HTTP service is in `apps/host`. It connects to an existing Hearth relay and exposes:
 
-The repository inspection confirms the Hearth client API and current source package version (`@hearth/client` 0.1.0), but does not establish a published npm release or a supported Git dependency install path (the client package depends on the sibling `@hearth/protocol` workspace package). Bingo Family therefore avoids an unverified dependency. The actual Node bootstrap must inject a supported SDK build after the Hearth maintainer confirms its distribution route.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Health check |
+| `POST /api/rooms` | Create a room; requires `Authorization: Bearer BINGO_HOST_KEY` |
+| `POST /api/rooms/:code/join` | Join with a player name; returns player admission credentials |
+| `POST /api/rooms/:code/admit` | Bind a valid player token to the client's Hearth device UUID |
+| `GET /api/rooms/:code/snapshot` | Read the public session snapshot |
+| `POST /api/rooms/:code/close` | Close a room; requires the host key |
 
-## Security and deployment
+The join response contains a bearer-style player token. Keep it in device memory; never put it in a QR code, URL, logs or Hearth channel messages. The client connects to Hearth first, then submits its Hearth UUID and player token to the admission endpoint. The host API binds that token to the UUID.
 
-Hearth v1 is trusted-LAN only. Never expose its plain WebSocket endpoint directly to the public internet. The Node host's join/admission API must bind only to the private LAN, rate-limit attempts, validate player tokens and keep tokens out of channel messages, QR URLs and logs. Internet play requires a separate secure transport.
+Room creation/closure require a random host key of at least 24 characters. Join/admission attempts are rate-limited per client IP. CORS is open for a separately served browser UI; the API uses no cookies. The service binds to all interfaces by default, so firewall it to the private LAN. Do not expose this API or the plain `ws://` Hearth relay to the public internet.
 
-## Remaining validation
+### Run locally
 
-- Run CI typecheck, tests and build on this branch.
-- Add the private-LAN HTTP join/admission listener and deployment container once the SDK distribution route is confirmed.
-- Test the adapter against Node and Android Hearth servers.
-- Test two real browser devices on a travel router or hotspot with WAN disconnected.
-
-## Development checks
-
-From the repository root:
+Node.js 22+ and the recursive Hearth submodule are required. Start the Hearth relay separately, then:
 
 ```bash
-pnpm --filter @bingo/networking test
-pnpm --filter @bingo/host-runtime test
-pnpm typecheck
-pnpm test
-pnpm build
+pnpm install
+export BINGO_HOST_KEY="$(openssl rand -hex 32)"
+export HEARTH_HOST="127.0.0.1"
+export HEARTH_PORT="8080"
+export BINGO_PORT="8090"
+pnpm --filter @bingo/host-service dev
 ```
 
-The tests use an in-memory Hearth client to verify reconnect readiness; they do not replace a live integration test against the Node and Android relay implementations.
+For phones/tablets, set `HEARTH_HOST` to the relay's LAN IPv4 address, not localhost.
+
+Environment: `BINGO_HOST_KEY` (required); `BINGO_BIND_HOST` (default `0.0.0.0`); `BINGO_PORT` (8090); `HEARTH_HOST` (127.0.0.1); `HEARTH_PORT` (8080); `HEARTH_SECURE` (false); optional `HEARTH_SECRET`.
+
+## Limitations still to address
+
+- Sessions and command caches are in memory; process restart loses active games.
+- This is not yet the complete lobby UI or turnkey Docker deployment.
+- Node is the authority; phone-hosted authority is not implemented.
+- LAN address discovery and final QR join URL are not implemented.
+- Browser UI wiring, live Node/Android Hearth interoperability and two-device WAN-off testing remain outstanding.
+- `player.mark-number` still needs authoritative game-model implementation before a complete playable game.
+
+## Validation
+
+CI typecheck, tests and build are required; they do not replace real LAN/device interoperability testing.

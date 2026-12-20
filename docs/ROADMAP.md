@@ -19,7 +19,7 @@
 - [x] Implement command deduplication and snapshot response
 - [x] Add Node-side host coordinator with injected Hearth SDK client factory
 - [ ] Confirm supported SDK package distribution and pin an installable release
-- [ ] Add private-LAN HTTP join/admission API and runnable Node service bootstrap
+- [x] Add initial private-LAN HTTP join/admission API and runnable Node service bootstrap (device testing pending)
 - [ ] Add QR join URL containing a direct LAN address
 - [ ] Complete travel-router and hotspot support and real-device testing
 - [ ] LAN discovery as an optional convenience, with direct-address fallback

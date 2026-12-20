@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --no-frozen-lockfile
+      # Build the pinned Hearth workspace packages so their exported dist type declarations exist before TypeScript checks.
+      - run: pnpm --filter @hearth/protocol build && pnpm --filter @hearth/client build
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
