@@ -115,7 +115,7 @@ class LocalBingoApiServer(
                     respondBytes(client, 200, qrPng(invite), "image/png")
                     return
                 }
-                val result = route(method, path, body)
+                val result = route(method, path, body, uri.rawQuery)
                 respond(client, 200, result)
             } catch (error: IllegalArgumentException) {
                 respond(client, 400, JSONObject().put("error", error.message ?: "Invalid request"))
@@ -130,7 +130,7 @@ class LocalBingoApiServer(
     }
 
     @Synchronized
-    private fun route(method: String, path: String, body: JSONObject): JSONObject {
+    private fun route(method: String, path: String, body: JSONObject, rawQuery: String? = null): JSONObject {
         if (method == "GET" && path == "/health") {
             return JSONObject()
                 .put("ok", HostStatus.running.get())
@@ -189,6 +189,13 @@ class LocalBingoApiServer(
         val roomCode = parts[2]
         val action = parts.getOrNull(3) ?: throw NoSuchElementException("Endpoint not found.")
 
+        if (method == "GET" && action == "events") {
+            val after = rawQuery.orEmpty().split("&")
+                .firstOrNull { it.startsWith("after=") }
+                ?.substringAfter("=")?.toLongOrNull()
+                ?: throw IllegalArgumentException("A numeric after cursor is required.")
+            return bridge.eventsAfter(roomCode, after)
+        }
         if (method == "POST" && action == "join") {
             val credentials = authority.joinSession(roomCode, body.optString("playerName", ""))
             bridge.publishCurrentState(roomCode, "player-joined")
