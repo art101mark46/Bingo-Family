@@ -96,6 +96,8 @@ class LocalBingoApiServer(
                 respond(client, 400, JSONObject().put("error", error.message ?: "Invalid request"))
             } catch (error: IllegalStateException) {
                 respond(client, 403, JSONObject().put("error", error.message ?: "Request rejected"))
+            } catch (error: NoSuchElementException) {
+                respond(client, 404, JSONObject().put("error", error.message ?: "Endpoint not found"))
             } catch (error: Exception) {
                 respond(client, 500, JSONObject().put("error", "Local API error"))
             }
