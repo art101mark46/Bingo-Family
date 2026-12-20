@@ -1,0 +1,96 @@
+package family.bingo.host
+
+import family.bingo.host.session.BingoSessionAuthority
+import family.bingo.host.session.HostParticipation
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class BingoHearthBridgeTest {
+    @Test fun authenticatesDeviceRolePublishesSequencedPublicEventsAndDeduplicatesCommands() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val first = authority.joinSession(host.roomCode, "First")
+        val second = authority.joinSession(host.roomCode, "Second")
+        val published = CopyOnWriteArrayList<JSONObject>()
+        val fourEvents = CountDownLatch(4)
+        val channel = "bf1.${host.sessionId}"
+        val bridge = BingoHearthBridge(authority) { actualChannel, message ->
+            assertEquals(channel, actualChannel)
+            published.add(message)
+            fourEvents.countDown()
+            CompletableFuture.completedFuture("test-timetoken")
+        }
+        bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
+        bridge.registerPlayer(host.roomCode, first.playerId, first.playerToken, "first-device")
+        bridge.registerPlayer(host.roomCode, second.playerId, second.playerToken, "second-device")
+
+        try {
+            bridge.accept(channel, command(host.sessionId, "ready-first", "player", first.playerId, "ready")
+                .put("ready", true).let { wrap(host.sessionId, it) }, "first-device")
+            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "ready-second", "player", second.playerId, "ready")
+                .put("ready", true)), "second-device")
+            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "start-1", "host", null, "start")), "host-device")
+            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw")), "host-device")
+            assertTrue("Expected four published state events", fourEvents.await(3, TimeUnit.SECONDS))
+
+            val draw = wrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw"))
+            bridge.accept(channel, draw, "host-device")
+            Thread.sleep(150)
+            assertEquals("A repeated command must not draw twice or publish twice", 4, published.size)
+            assertEquals(listOf(1, 2, 3, 4), published.map { it.getJSONObject("payload").getInt("sequence") })
+            published.forEach { event ->
+                assertFalse("Shared Hearth events must never contain private tickets",
+                    event.getJSONObject("payload").getJSONObject("publicState").has("yourTicket"))
+            }
+            assertEquals(1, authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size)
+        } finally {
+            bridge.close()
+        }
+    }
+
+    @Test fun rejectsCommandsFromUnboundOrMismatchedDevices() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val player = authority.joinSession(host.roomCode, "Player")
+        val published = CopyOnWriteArrayList<JSONObject>()
+        val channel = "bf1.${host.sessionId}"
+        val bridge = BingoHearthBridge(authority) { _, message ->
+            published.add(message)
+            CompletableFuture.completedFuture("test")
+        }
+        bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
+        bridge.registerPlayer(host.roomCode, player.playerId, player.playerToken, "player-device")
+        try {
+            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "bad-host", "host", null, "start")), "attacker")
+            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "bad-player", "player", player.playerId, "ready")
+                .put("ready", true)), "other-device")
+            Thread.sleep(200)
+            assertTrue(published.isEmpty())
+            assertFalse(authority.playerSnapshot(host.roomCode, player.playerId, player.playerToken).players.first().ready)
+        } finally {
+            bridge.close()
+        }
+    }
+
+    private fun command(sessionId: String, id: String, role: String, playerId: String?, action: String): JSONObject {
+        val payload = JSONObject().put("commandId", id).put("actorRole", role).put("action", action)
+        playerId?.let { payload.put("playerId", it) }
+        return payload
+    }
+
+    private fun wrap(sessionId: String, payload: JSONObject) = JSONObject()
+        .put("kind", "command")
+        .put("version", BingoHearthBridge.PROTOCOL_VERSION)
+        .put("gameId", BingoHearthBridge.GAME_ID)
+        .put("sessionId", sessionId)
+        .put("eventId", UUID.randomUUID().toString())
+        .put("payload", payload)
+}
