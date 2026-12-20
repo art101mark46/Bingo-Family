@@ -11,4 +11,5 @@ object HostStatus {
     val lastError = AtomicReference<String?>(null)
     val deviceId = AtomicReference("")
     val activeRoomCode = AtomicReference("")
+    val activeChannel = AtomicReference("")
 }
