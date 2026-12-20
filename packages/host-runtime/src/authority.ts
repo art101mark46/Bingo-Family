@@ -161,7 +161,7 @@ export class BingoSessionAuthority {
   getSnapshotForPlayer(roomCode: string, playerId: string, token: string): SessionSnapshot {
     const session = this.requireSession(roomCode);
     this.authenticatePlayer(session, playerId, token);
-    return this.snapshot(session);
+    return this.snapshot(session, playerId);
   }
 
   setPlayerReady(roomCode: string, playerId: string, token: string, ready: boolean): void {
