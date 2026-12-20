@@ -2,6 +2,10 @@ package family.bingo.host
 
 import family.bingo.host.session.BingoSessionAuthority
 import family.bingo.host.session.HostParticipation
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -9,6 +13,9 @@ import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
+import java.net.NetworkInterface
+import java.net.Inet4Address
+import java.util.Collections
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -26,6 +33,7 @@ class LocalBingoApiServer(
     private val relay: HearthRelayClient,
     private val bridge: BingoHearthBridge,
     private val automaticCaller: AutomaticCallerController,
+    private val readAsset: (String) -> String,
     private val port: Int = 8091,
 ) {
     private val active = AtomicBoolean(false)
@@ -93,6 +101,16 @@ class LocalBingoApiServer(
                     offset += count
                 }
                 val body = if (length == 0) JSONObject() else JSONObject(String(bytes, StandardCharsets.UTF_8))
+                if (method == "GET" && (path == "/" || path == "/host")) {
+                    respondText(client, 200, readAsset("index.html"), "text/html; charset=utf-8")
+                    return
+                }
+                val qrMatch = Regex("^/api/rooms/([0-9]{6})/qr\\.png$").matchEntire(path)
+                if (method == "GET" && qrMatch != null) {
+                    val invite = "http://${lanAddress()}:$port/?room=${qrMatch.groupValues[1]}"
+                    respondBytes(client, 200, qrPng(invite), "image/png")
+                    return
+                }
                 val result = route(method, path, body)
                 respond(client, 200, result)
             } catch (error: IllegalArgumentException) {
@@ -293,6 +311,38 @@ class LocalBingoApiServer(
             response.put("yourTicket", JSONObject().put("id", ticket.id).put("rows", rows))
         }
         return response
+    }
+
+    private fun lanAddress(): String =
+        Collections.list(NetworkInterface.getNetworkInterfaces())
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { Collections.list(it.inetAddresses) }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
+            ?.hostAddress ?: "127.0.0.1"
+
+    private fun qrPng(value: String): ByteArray {
+        val matrix = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 480, 480)
+        val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.RGB_565)
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+        }
+        val output = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+        bitmap.recycle()
+        return output.toByteArray()
+    }
+
+    private fun respondText(socket: Socket, status: Int, value: String, contentType: String) =
+        respondBytes(socket, status, value.toByteArray(StandardCharsets.UTF_8), contentType)
+
+    private fun respondBytes(socket: Socket, status: Int, bytes: ByteArray, contentType: String) {
+        val reason = if (status == 200) "OK" else "Not Found"
+        val output = socket.getOutputStream()
+        output.write(("HTTP/1.1 $status $reason\r\nContent-Type: $contentType\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n")
+            .toByteArray(StandardCharsets.US_ASCII))
+        output.write(bytes)
+        output.flush()
     }
 
     private fun readLine(input: BufferedInputStream): String? {
