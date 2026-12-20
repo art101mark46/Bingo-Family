@@ -1,37 +1,53 @@
 # Roadmap
+
 ## Milestone 1 — Foundation
 - [x] Public repository and pnpm monorepo
 - [x] Framework-independent 90-ball bingo engine
 - [x] Ticket generation and validation
 - [x] Game lifecycle, number drawing and claim validation
 - [x] Networking provider contract and mock adapter
+- [x] Versioned client/host command and event protocol
 - [x] Initial mobile-first web shell
 - [x] Docker deployment foundation
-- [ ] Run CI and resolve build/test issues
+- [ ] Confirm CI is green
 
-## Milestone 2 — Rooms and lobby
-- Room creation, short join codes and QR/share links
-- Player list, host controls and ready state
-- Real-time provider integration
+## Milestone 2 — Hearth local host and LAN sessions
+- Confirm and pin the real Hearth SDK/runtime APIs
+- Node.js host runtime for Windows, Linux and macOS
+- Android native host runtime using Hearth's Android host capability
+- Local session creation, random join credentials and short room codes
+- QR join URL containing a direct LAN address
+- Travel-router and hotspot support
+- LAN discovery as an optional convenience, with direct-address fallback
+- Client snapshot, ordered events and reconnect support
 
-## Milestone 3 — Complete game
+## Milestone 3 — Lobby and first playable cross-device session
+- Create/join room UI
+- Player list, names, ready state and host controls
+- Test one host and at least two browser clients on a private LAN
+- iOS/Android/desktop browser clients
+- Clear handling of networks that block device-to-device traffic
+
+## Milestone 4 — Complete 90-ball game
 - Ticket display and marking
 - Manual and automatic calling
 - Caller history and remaining-number display
 - Claim submission, host verification and winner flow
 
-## Milestone 4 — Presentation
+## Milestone 5 — Presentation and reliability
 - Full-screen caller display and separate spectator link
 - Animated numbered ball draw and spoken announcements
-
-## Milestone 5 — Reliability and deployment
-- Reconnect and state resynchronisation
-- Host disconnect and recovery
-- PWA installability and offline shell
+- Client reconnect and state resynchronisation
+- Graceful host shutdown and recovery messaging
+- PWA installability and offline application shell
 - Unraid deployment documentation
 
-## Milestone 6 — Hearth local multiplayer
-- Hearth adapter implementing the shared networking contract
-- LAN discovery and local room hosting
-- iOS/Android browser clients
-- Developer integration guide
+## Milestone 6 — Internet multiplayer
+- Separate internet transport adapter using the shared protocol
+- Remote room joining and secure session handling
+- Optional cross-network play without changing the bingo engine
+
+## Milestone 7 — Hearth developer integration
+- Reusable adapter package and examples
+- Documented host/client integration patterns
+- Publish supported host runtime matrix and LAN troubleshooting guide
