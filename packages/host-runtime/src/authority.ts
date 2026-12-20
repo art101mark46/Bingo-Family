@@ -158,6 +158,37 @@ export class BingoSessionAuthority {
   }
 
   getSnapshot(roomCode: string): SessionSnapshot { return this.snapshot(this.requireSession(roomCode)); }
+  getSnapshotForPlayer(roomCode: string, playerId: string, token: string): SessionSnapshot {
+    const session = this.requireSession(roomCode);
+    this.authenticatePlayer(session, playerId, token);
+    return this.snapshot(session);
+  }
+
+  setPlayerReady(roomCode: string, playerId: string, token: string, ready: boolean): void {
+    const session = this.requireSession(roomCode);
+    const player = this.authenticatePlayer(session, playerId, token);
+    if (session.game.phase !== "lobby") throw new Error("Readiness can only change in the lobby.");
+    player.ready = ready;
+    this.broadcast(session, [this.emit(session, { type: "player.updated", player: this.publicPlayer(player) })]);
+  }
+
+  startSession(roomCode: string, playerId: string, token: string): void {
+    const session = this.requireSession(roomCode);
+    const player = this.authenticatePlayer(session, playerId, token);
+    if (player.id !== session.hostPlayerId) throw new Error("Only the host can start the game.");
+    if (session.game.phase !== "lobby") throw new Error("The game has already started.");
+    if (session.players.size < 2) throw new Error("At least two players are needed to start.");
+    if ([...session.players.values()].some((item) => !item.ready)) throw new Error("Every player must be ready before starting.");
+    session.game = startGame(setReady(session.game));
+    this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
+  }
+
+  private authenticatePlayer(session: SessionRecord, playerId: string, token: string): PlayerRecord {
+    const player = session.players.get(playerId);
+    if (!player || session.tokens.get(playerId) !== token) throw new Error("Invalid player credentials.");
+    return player;
+  }
+
   getChannel(roomCode: string): string { return this.requireSession(roomCode).channel; }
 
   private applyCommand(session: SessionRecord, player: PlayerRecord, envelope: CommandEnvelope): GameEnvelope<EventEnvelope>[] {
