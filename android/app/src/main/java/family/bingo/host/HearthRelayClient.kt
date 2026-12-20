@@ -215,7 +215,7 @@ class HearthRelayClient(
         reconnectTask?.cancel(false)
         reconnectTask = null
         failPending("Bingo Family host stopping")
-        socket?.close(1000, "Bingo Family host stopping")
+        socket?.cancel()
         socket = null
         scheduler.shutdownNow()
         client.dispatcher.executorService.shutdown()
