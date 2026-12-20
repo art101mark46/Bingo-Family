@@ -1,0 +1,244 @@
+package family.bingo.host.session
+
+import family.bingo.host.game.BingoEngine
+import family.bingo.host.game.BingoPhase
+import family.bingo.host.game.BingoPlayer
+import family.bingo.host.game.BingoState
+import family.bingo.host.game.BingoTicket
+import family.bingo.host.game.GamePhase
+import family.bingo.host.game.GameState
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+
+enum class HostParticipation { HOST_ONLY, HOST_AND_PLAYER }
+
+data class HostCredentials(
+    val roomCode: String,
+    val sessionId: String,
+    val hostId: String,
+    val hostToken: String,
+    val participation: HostParticipation,
+    val playerId: String?,
+    val playerToken: String?,
+)
+
+data class PlayerCredentials(
+    val roomCode: String,
+    val playerId: String,
+    val playerToken: String,
+)
+
+data class SessionPlayer(
+    val id: String,
+    val name: String,
+    val ready: Boolean,
+    val connected: Boolean,
+)
+
+data class PlayerSessionSnapshot(
+    val roomCode: String,
+    val sessionId: String,
+    val phase: GamePhase,
+    val hostParticipation: HostParticipation,
+    val players: List<SessionPlayer>,
+    val yourPlayerId: String?,
+    val yourTicket: BingoTicket?,
+    val calledNumbers: List<Int>,
+    val remainingCount: Int,
+    val winnerIds: List<String>,
+)
+
+/**
+ * In-memory, single-process authority for an Android-hosted Bingo Family session.
+ *
+ * Host control credentials and player credentials are deliberately separate. A
+ * HOST_ONLY host has no player identity or ticket; HOST_AND_PLAYER creates a
+ * distinct player identity and private ticket for the host.
+ */
+class BingoSessionAuthority(
+    private val engine: BingoEngine = BingoEngine(),
+    private val random: SecureRandom = SecureRandom(),
+) {
+    private data class PlayerRecord(
+        val id: String,
+        val name: String,
+        val token: String,
+        var ready: Boolean = false,
+        var connected: Boolean = true,
+    )
+
+    private data class Session(
+        val roomCode: String,
+        val sessionId: String,
+        val hostId: String,
+        val hostToken: String,
+        val hostParticipation: HostParticipation,
+        val players: LinkedHashMap<String, PlayerRecord>,
+        var game: GameState,
+    )
+
+    private val sessions = linkedMapOf<String, Session>()
+
+    @Synchronized
+    fun createSession(
+        hostName: String,
+        participation: HostParticipation,
+        allowMultipleWinners: Boolean = true,
+    ): HostCredentials {
+        require(validName(hostName)) { "Host name must be between 1 and 32 characters." }
+        var code: String
+        do {
+            code = (0 until 6).joinToString("") { random.nextInt(10).toString() }
+        } while (sessions.containsKey(code))
+
+        val hostId = UUID.randomUUID().toString()
+        val hostToken = newToken()
+        val players = linkedMapOf<String, PlayerRecord>()
+        var game = engine.createGame(allowMultipleWinners)
+        var playerId: String? = null
+        var playerToken: String? = null
+
+        if (participation == HostParticipation.HOST_AND_PLAYER) {
+            playerId = UUID.randomUUID().toString()
+            playerToken = newToken()
+            val ticket = engine.generateTicket("ticket-$playerId")
+            game = engine.addPlayer(game, BingoPlayer(playerId, hostName, ticket, connected = true))
+            players[playerId] = PlayerRecord(playerId, hostName, playerToken)
+        }
+
+        val sessionId = UUID.randomUUID().toString()
+        sessions[code] = Session(
+            roomCode = code,
+            sessionId = sessionId,
+            hostId = hostId,
+            hostToken = hostToken,
+            hostParticipation = participation,
+            players = players,
+            game = game,
+        )
+        return HostCredentials(code, sessionId, hostId, hostToken, participation, playerId, playerToken)
+    }
+
+    @Synchronized
+    fun joinSession(roomCode: String, playerName: String): PlayerCredentials {
+        val session = session(roomCode)
+        check(session.game.phase == GamePhase.LOBBY) { "Players can only join while the lobby is open." }
+        require(validName(playerName)) { "Player name must be between 1 and 32 characters." }
+        require(session.players.values.none { it.name.equals(playerName, ignoreCase = true) }) {
+            "That player name is already in use."
+        }
+        val id = UUID.randomUUID().toString()
+        val token = newToken()
+        val ticket = engine.generateTicket("ticket-$id")
+        session.game = engine.addPlayer(
+            session.game,
+            BingoPlayer(id, playerName, ticket, connected = true),
+        )
+        session.players[id] = PlayerRecord(id, playerName, token)
+        return PlayerCredentials(session.roomCode, id, token)
+    }
+
+    @Synchronized
+    fun setPlayerReady(roomCode: String, playerId: String, playerToken: String, ready: Boolean) {
+        val session = session(roomCode)
+        check(session.game.phase == GamePhase.LOBBY || session.game.phase == GamePhase.READY) {
+            "Ready status can only change in the lobby."
+        }
+        val player = authenticatePlayer(session, playerId, playerToken)
+        player.ready = ready
+        if (session.players.values.all { it.ready }) {
+            session.game = engine.setReady(session.game)
+        } else if (session.game.phase == GamePhase.READY) {
+            session.game = session.game.copy(phase = GamePhase.LOBBY)
+        }
+    }
+
+    @Synchronized
+    fun startGame(roomCode: String, hostToken: String) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        check(session.players.size >= 2) { "At least two players are required to start." }
+        check(session.players.values.all { it.ready }) { "Every player must be ready before the game starts." }
+        if (session.game.phase == GamePhase.LOBBY) session.game = engine.setReady(session.game)
+        session.game = engine.startGame(session.game)
+    }
+
+    @Synchronized
+    fun drawNextNumber(roomCode: String, hostToken: String): Int {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        val next = engine.drawNumber(session.game)
+        session.game = next
+        return next.calledNumbers.last()
+    }
+
+    @Synchronized
+    fun pauseGame(roomCode: String, hostToken: String) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        session.game = engine.pauseGame(session.game)
+    }
+
+    @Synchronized
+    fun resumeGame(roomCode: String, hostToken: String) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        session.game = engine.resumeGame(session.game)
+    }
+
+    @Synchronized
+    fun markNumber(roomCode: String, playerId: String, playerToken: String, number: Int, marked: Boolean) {
+        val session = session(roomCode)
+        authenticatePlayer(session, playerId, playerToken)
+        session.game = engine.markNumber(session.game, playerId, number, marked)
+    }
+
+    @Synchronized
+    fun snapshot(roomCode: String, viewerPlayerId: String? = null): PlayerSessionSnapshot {
+        val session = session(roomCode)
+        val viewer = viewerPlayerId?.let { session.players[it] }
+        if (viewerPlayerId != null) require(viewer != null) { "Player not found." }
+        val ticket = viewerPlayerId?.let { id -> session.game.players.firstOrNull { it.id == id }?.ticket }
+        return PlayerSessionSnapshot(
+            roomCode = session.roomCode,
+            sessionId = session.sessionId,
+            phase = session.game.phase,
+            hostParticipation = session.hostParticipation,
+            players = session.players.values.map { SessionPlayer(it.id, it.name, it.ready, it.connected) },
+            yourPlayerId = viewer?.id,
+            yourTicket = ticket,
+            calledNumbers = session.game.calledNumbers.toList(),
+            remainingCount = session.game.remainingNumbers.size,
+            winnerIds = session.game.winnerIds.toList(),
+        )
+    }
+
+    @Synchronized
+    fun closeSession(roomCode: String, hostToken: String) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        sessions.remove(session.roomCode)
+    }
+
+    private fun session(roomCode: String): Session =
+        sessions[roomCode] ?: throw IllegalArgumentException("Session not found.")
+
+    private fun authenticateHost(session: Session, token: String) {
+        check(constantTimeEquals(session.hostToken, token)) { "Host authentication failed." }
+    }
+
+    private fun authenticatePlayer(session: Session, playerId: String, token: String): PlayerRecord {
+        val player = session.players[playerId] ?: throw IllegalArgumentException("Player not found.")
+        check(constantTimeEquals(player.token, token)) { "Player authentication failed." }
+        check(player.connected) { "Player is disconnected." }
+        return player
+    }
+
+    private fun newToken(): String = UUID.randomUUID().toString() + UUID.randomUUID().toString()
+
+    private fun constantTimeEquals(expected: String, actual: String): Boolean =
+        MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), actual.toByteArray(Charsets.UTF_8))
+
+    private fun validName(name: String): Boolean = name.trim().isNotEmpty() && name.length <= 32
+}
