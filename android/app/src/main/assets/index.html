@@ -9,7 +9,7 @@
 <body><main class="app"><header class="brand"><div class="mark">B</div><span>Bingo Family</span><span class="muted">90 BALL</span></header><section class="hero"><div>FAMILY GAME NIGHT</div><h1 id="headline">Eyes down!</h1><p id="intro">A proper game of 90-ball bingo. Join your family on the same local Wi-Fi.</p></section><div id="content"></div><div id="message" aria-live="polite"></div><footer>Made for family game nights ♥ · Local network play</footer></main>
 <script>
 const $=s=>document.querySelector(s), content=$("#content"), message=$("#message");
-const api=location.origin;let room=new URLSearchParams(location.search).get("room")||"", creds=null, snap=null, busy=false, timer=null;
+const api=location.origin;let room=(new URLSearchParams(location.search).get("room")||"").replace(/\\D/g,"").slice(0,6), creds=null, snap=null, busy=false, timer=null;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function say(t,bad=false){message.innerHTML=t?'<div class="'+(bad?'error':'success')+'">'+esc(t)+'</div>':""}
 async function call(path,body={},method="POST"){const r=await fetch(api+path,{method,headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(body)});const d=await r.json().catch(()=>({error:"The host returned an unreadable response."}));if(!r.ok)throw Error(d.error||"Request failed");return d}
