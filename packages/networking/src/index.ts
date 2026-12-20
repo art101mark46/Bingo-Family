@@ -4,6 +4,8 @@ export interface RoomInfo {
   readonly code: string;
   readonly playerId: string;
   readonly isHost: boolean;
+  /** Direct join URL, when the selected transport has one. */
+  readonly joinUrl?: string;
 }
 
 export interface NetworkMessage<T = unknown> {
@@ -22,3 +24,5 @@ export interface NetworkingProvider {
   subscribe(handler: (message: NetworkMessage) => void): () => void;
   leaveRoom(): Promise<void>;
 }
+
+export * from "./protocol";
