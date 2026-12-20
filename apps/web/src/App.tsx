@@ -5,7 +5,7 @@ type Player={id:string;name:string;connected:boolean;ready:boolean};
 type Snapshot={roomCode:string;hostPlayerId:string;players:Player[];game:{phase:string}};
 type Screen="home"|"host"|"join"|"lobby";
 export default function App(){
- const [screen,setScreen]=useState<Screen>("home"),[name,setName]=useState(""),[roomCode,setRoomCode]=useState(""),[hostKey,setHostKey]=useState(""),[hostAddress,setHostAddress]=useState(`http://${window.location.hostname||"localhost"}:8090");
+ const [screen,setScreen]=useState<Screen>("home"),[name,setName]=useState(""),[roomCode,setRoomCode]=useState(""),[hostKey,setHostKey]=useState(""),[hostAddress,setHostAddress]=useState(`http://${window.location.hostname||"localhost"}:8090`);
  const [credentials,setCredentials]=useState<Credentials|null>(null),[snapshot,setSnapshot]=useState<Snapshot|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const base=useMemo(()=>hostAddress.trim().replace(/\/$/,""),[hostAddress]);
  const request=useCallback(async(path:string,init:RequestInit={})=>{const response=await fetch(`${base}${path}`,{...init,headers:{"Content-Type":"application/json",...(init.headers??{})}});const data=await response.json().catch(()=>({error:"Unreadable host response."}));if(!response.ok)throw new Error(data.error??`Request failed (${response.status}).`);return data;},[base]);
