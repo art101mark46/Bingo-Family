@@ -13,6 +13,7 @@ class HostService : Service() {
     private var relay: HearthRelayClient? = null
     private var api: LocalBingoApiServer? = null
     private var authority: BingoSessionAuthority? = null
+    private var bridge: BingoHearthBridge? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -51,6 +52,8 @@ class HostService : Service() {
         HostStatus.relayConnected.set(false)
 
         if (authority == null) authority = BingoSessionAuthority()
+        val sessionAuthority = authority!!
+        lateinit var gameBridge: BingoHearthBridge
         val hearth = HearthRelayClient(
             endpoint = endpoint,
             deviceId = deviceId,
@@ -61,15 +64,20 @@ class HostService : Service() {
                 HostStatus.lastError.set(error)
                 updateNotification(if (state == "connected") "Connected to Hearth relay" else "Hearth: $state")
             },
+            onMessage = { channel, message, senderUuid -> gameBridge.accept(channel, message, senderUuid) },
         )
+        gameBridge = BingoHearthBridge(sessionAuthority) { channel, message -> hearth.publish(channel, message) }
+        bridge = gameBridge
         relay = hearth.also { it.connect() }
-        if (api == null) api = LocalBingoApiServer(authority!!, hearth).also { it.start() }
+        if (api == null) api = LocalBingoApiServer(sessionAuthority, hearth, gameBridge).also { it.start() }
         return START_STICKY
     }
 
     override fun onDestroy() {
         relay?.close()
         api?.stop()
+        bridge?.close()
+        bridge = null
         api = null
         authority = null
         HostStatus.activeRoomCode.set("")
