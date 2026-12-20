@@ -42,10 +42,8 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 ## Current limitations
 
 - The browser client currently refreshes authenticated snapshots by polling; the sequenced event tracker is not yet wired into this browser client.
-- Physical Android-to-Android and Android-to-iOS device testing is still outstanding.
 - Host sessions remain in memory and are lost if Android kills the host service/process.
-- Persistence if Android kills the service/process; the current in-memory session is lost if the host process dies.
-- Physical-device interoperability testing.
+- Physical Android-to-Android and Android-to-iOS device testing is still outstanding.
 
 
 ## Run
