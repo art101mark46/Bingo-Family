@@ -95,4 +95,69 @@ class HearthRelayClientTest {
             server.shutdown()
         }
     }
+    @Test fun automaticallyRestoresSessionSubscriptionAfterReconnect() {
+        val server = MockWebServer()
+        val firstSubscribed = CountDownLatch(1)
+        val restored = CountDownLatch(1)
+        val subscriptions = java.util.concurrent.atomic.AtomicInteger(0)
+
+        fun response(closeAfterSubscribe: Boolean): MockResponse =
+            MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                    val frame = JSONObject(text)
+                    when (frame.optString("t")) {
+                        "hello" -> webSocket.send(
+                            JSONObject()
+                                .put("t", "welcome")
+                                .put("protocol", 1)
+                                .put("uuid", frame.optString("uuid"))
+                                .put("server", JSONObject().put("id", "test").put("name", "Test").put("version", "test"))
+                                .put("timetoken", "100")
+                                .put("ts", 100)
+                                .put("heartbeatIntervalMs", 10_000)
+                                .put("presenceGraceMs", 5_000)
+                                .put("maxPayloadBytes", 65_536)
+                                .toString(),
+                        )
+                        "sub" -> {
+                            val count = subscriptions.incrementAndGet()
+                            val channels = frame.getJSONArray("channels")
+                            val acknowledged = JSONObject()
+                            for (index in 0 until channels.length()) {
+                                acknowledged.put(channels.getString(index), JSONObject().put("timetoken", "101"))
+                            }
+                            webSocket.send(JSONObject().put("t", "subscribed").put("id", frame.optString("id")).put("channels", acknowledged).toString())
+                            if (closeAfterSubscribe && count == 1) {
+                                firstSubscribed.countDown()
+                                webSocket.close(1001, "simulate relay reconnect")
+                            } else {
+                                restored.countDown()
+                            }
+                        }
+                    }
+                }
+            })
+
+        server.enqueue(response(closeAfterSubscribe = true))
+        server.enqueue(response(closeAfterSubscribe = false))
+        val initialConnected = CountDownLatch(1)
+        val client = HearthRelayClient(
+            server.url("/").toString(),
+            "bf-host-device",
+            null,
+            { state, _ -> if (state == "connected") initialConnected.countDown() },
+        )
+        try {
+            client.connect()
+            assertTrue(initialConnected.await(3, TimeUnit.SECONDS))
+            client.subscribe("bf1.reconnect-test").get(3, TimeUnit.SECONDS)
+            assertTrue(firstSubscribed.await(3, TimeUnit.SECONDS))
+            assertTrue("Subscription was not restored after reconnect", restored.await(5, TimeUnit.SECONDS))
+            assertEquals(2, subscriptions.get())
+        } finally {
+            client.close()
+            server.shutdown()
+        }
+    }
+
 }
