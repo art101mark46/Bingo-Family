@@ -80,8 +80,8 @@ class MainActivity : Activity() {
     private fun statusText(): String =
         "Service: ${if (HostStatus.running.get()) "running" else "stopped"}\n" +
         "Hearth: ${HostStatus.relayState.get()}\n" +
-        "Local API: http://<this-phone-ip>:8091\n" +
-        "Create a room with POST /api/rooms; join with POST /api/rooms/{code}/join.\n" +
+        "Host dashboard: http://127.0.0.1:8091/host\n" +
+        "Use Open host dashboard to create a room and display its QR invite.\n" +
         "Players scan the QR code using the same Wi-Fi network."
 
     private fun requestNotificationPermission() {
