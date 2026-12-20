@@ -49,7 +49,6 @@ class BingoEventSequenceTrackerTest {
         try {
             tracker.accept(event(2))
             // Allow the tracker to observe the gap and start the asynchronous snapshot request.
-            val requestStarted = CountDownLatch(1)
             val marker = tracker.lastAppliedSequence()
             assertEquals(0L, marker.get(2, TimeUnit.SECONDS))
             assertEquals(1, snapshotRequests.get())
