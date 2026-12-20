@@ -28,7 +28,13 @@ class HostService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (HostStatus.running.get() && HostStatus.relayUrl.get() == endpoint && relay != null) {
+            return START_STICKY
+        }
+        api?.stop()
+        api = null
         relay?.close()
+        relay = null
         val prefs = getSharedPreferences("bf-host", MODE_PRIVATE)
         val deviceId = prefs.getString("device-id", null) ?: java.util.UUID.randomUUID().toString().also {
             prefs.edit().putString("device-id", it).apply()
