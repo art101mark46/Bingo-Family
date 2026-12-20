@@ -202,6 +202,8 @@ class LocalBingoApiServer(
         snapshot.calledNumbers.forEach { number -> called.put(number) }
         val winners = JSONArray()
         snapshot.winnerIds.forEach { winnerId -> winners.put(winnerId) }
+        val marked = JSONArray()
+        snapshot.yourMarkedNumbers.forEach { number -> marked.put(number) }
         val response = JSONObject()
             .put("roomCode", snapshot.roomCode)
             .put("sessionId", snapshot.sessionId)
@@ -209,6 +211,7 @@ class LocalBingoApiServer(
             .put("hostParticipation", snapshot.hostParticipation.name)
             .put("players", players)
             .put("calledNumbers", called)
+            .put("yourMarkedNumbers", marked)
             .put("remainingCount", snapshot.remainingCount)
             .put("winnerIds", winners)
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
