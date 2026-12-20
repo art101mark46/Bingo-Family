@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@bingo/host-runtime": "workspace:*",
-    "@hearth/client": "workspace:*"
+    "@hearth/client": "workspace:*",
+    "@bingo/networking": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
