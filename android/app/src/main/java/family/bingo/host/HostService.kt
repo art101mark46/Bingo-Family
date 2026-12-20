@@ -67,9 +67,10 @@ class HostService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun notification(message: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
+            else Notification.Builder(this)
         return builder.setContentTitle("Bingo Family host").setContentText(message)
             .setSmallIcon(android.R.drawable.ic_menu_share).setOngoing(true).build()
     }
