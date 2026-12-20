@@ -14,6 +14,7 @@
     "lint": "pnpm -r lint"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0"
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.0"
   }
 }
