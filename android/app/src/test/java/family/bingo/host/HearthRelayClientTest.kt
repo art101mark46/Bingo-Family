@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
 class HearthRelayClientTest {
     @Test fun connectsSubscribesPublishesAndReceivesMessagesUsingHearthV1Frames() {
         val server = MockWebServer()
+        server.start()
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                 val frame = JSONObject(text)
@@ -97,6 +98,7 @@ class HearthRelayClientTest {
     }
     @Test fun automaticallyRestoresSessionSubscriptionAfterReconnect() {
         val server = MockWebServer()
+        server.start()
         val firstSubscribed = CountDownLatch(1)
         val restored = CountDownLatch(1)
         val subscriptions = java.util.concurrent.atomic.AtomicInteger(0)
