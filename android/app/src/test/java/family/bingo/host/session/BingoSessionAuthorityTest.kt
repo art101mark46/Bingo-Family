@@ -116,6 +116,45 @@ class BingoSessionAuthorityTest {
         assertTrue(authority.playerSnapshot(guest.roomCode, guest.playerId, guest.playerToken).yourMarkedNumbers.isEmpty())
     }
 
+    @Test fun rematchKeepsOnlyPlayersWhoOptedInAndCreatesFreshTickets() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val first = authority.joinSession(host.roomCode, "First", cardCount = 2)
+        val second = authority.joinSession(host.roomCode, "Second")
+        val leaving = authority.joinSession(host.roomCode, "Leaving")
+        listOf(first, second, leaving).forEach {
+            authority.setPlayerReady(host.roomCode, it.playerId, it.playerToken, true)
+        }
+        authority.startGame(host.roomCode, host.hostToken)
+        val original = authority.playerSnapshot(host.roomCode, first.playerId, first.playerToken).yourTickets
+        repeat(90) { authority.drawNextNumber(host.roomCode, host.hostToken) }
+        authority.submitClaim(host.roomCode, first.playerId, first.playerToken,
+            family.bingo.host.game.WinType.LINE,
+            original.first().id, listOf(0))
+        authority.resolveClaim(host.roomCode, host.hostToken, true)
+        // Complete the remaining winning stages.
+        authority.submitClaim(host.roomCode, first.playerId, first.playerToken,
+            family.bingo.host.game.WinType.TWO_LINES, original.first().id, listOf(0, 1))
+        authority.resolveClaim(host.roomCode, host.hostToken, true)
+        authority.submitClaim(host.roomCode, first.playerId, first.playerToken,
+            family.bingo.host.game.WinType.FULL_HOUSE, original.first().id)
+        authority.resolveClaim(host.roomCode, host.hostToken, true)
+
+        authority.voteRematch(host.roomCode, first.playerId, first.playerToken, true)
+        authority.voteRematch(host.roomCode, second.playerId, second.playerToken, true)
+        authority.voteRematch(host.roomCode, leaving.playerId, leaving.playerToken, false)
+        authority.startRematch(host.roomCode, host.hostToken)
+
+        val next = authority.hostSnapshot(host.roomCode, host.hostToken)
+        assertEquals(GamePhase.LOBBY, next.phase)
+        assertEquals(setOf(first.playerId, second.playerId), next.players.map { it.id }.toSet())
+        assertEquals(2, authority.playerSnapshot(host.roomCode, first.playerId, first.playerToken).yourTickets.size)
+        assertNotEquals(original, authority.playerSnapshot(host.roomCode, first.playerId, first.playerToken).yourTickets)
+        assertThrows(IllegalArgumentException::class.java) {
+            authority.playerSnapshot(host.roomCode, leaving.playerId, leaving.playerToken)
+        }
+    }
+
     @Test fun hostSnapshotRequiresValidHostToken() {
         val authority = BingoSessionAuthority()
         val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
