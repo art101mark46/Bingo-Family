@@ -386,7 +386,9 @@ class LocalBingoApiServer(
                 .put("winType", claim.winType.name)
                 .put("ticketId", claim.ticketId ?: JSONObject.NULL)
                 .put("submittedAt", claim.submittedAt)
-                .put("rowIndices", JSONArray(claim.rowIndices)))
+                .put("rowIndices", JSONArray(claim.rowIndices))
+                .put("valid", claim.valid)
+                .put("validationMessage", claim.validationMessage ?: JSONObject.NULL))
         }
         return response
     }
