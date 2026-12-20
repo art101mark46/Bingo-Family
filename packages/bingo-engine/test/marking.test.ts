@@ -6,7 +6,8 @@ describe("authoritative ticket marking", () => {
     const hostTicket = generateTicket("host-ticket");
     const guestTicket = generateTicket("guest-ticket");
     const hostNumber = hostTicket.rows.flat().find((value): value is number => value !== null)!;
-    const guestNumber = guestTicket.rows.flat().find((value): value is number => value !== null)!;
+    const hostNumbers = new Set(hostTicket.rows.flat().filter((value): value is number => value !== null));
+    const guestNumber = guestTicket.rows.flat().find((value): value is number => value !== null && !hostNumbers.has(value))!;
     let game = createGame();
     game = addPlayer(game, { id: "host", name: "Host", ticket: hostTicket, connected: true });
     game = addPlayer(game, { id: "guest", name: "Guest", ticket: guestTicket, connected: true });
