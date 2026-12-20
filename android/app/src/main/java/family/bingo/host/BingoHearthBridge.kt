@@ -4,6 +4,10 @@ import family.bingo.host.session.BingoSessionAuthority
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.util.LinkedHashMap
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -81,24 +85,38 @@ class BingoHearthBridge(
         val action = payload.optString("action")
         val role = payload.optString("actorRole")
         if (!commandId.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) return
+        val dedupeKey = "$senderUuid:$commandId"
 
         synchronized(room) {
-            if (room.processedCommands.containsKey(commandId)) return
-            when (role) {
+            if (room.processedCommands.containsKey(dedupeKey)) return
+            val authToken = when (role) {
                 "host" -> {
                     if (senderUuid != room.hostDeviceId) return
-                    when (action) {
-                        "start" -> authority.startGame(room.roomCode, room.hostToken)
-                        "draw" -> authority.drawNextNumber(room.roomCode, room.hostToken)
-                        "pause" -> authority.pauseGame(room.roomCode, room.hostToken)
-                        "resume" -> authority.resumeGame(room.roomCode, room.hostToken)
-                        else -> return
-                    }
+                    room.hostToken
                 }
                 "player" -> {
                     val playerId = payload.optString("playerId")
                     val binding = room.playersByDevice[senderUuid] ?: return
                     if (binding.playerId != playerId) return
+                    binding.token
+                }
+                else -> return
+            }
+            val suppliedAuth = payload.optString("auth")
+            val expectedAuth = signCommand(authToken, room.sessionId, envelope.optString("eventId"), payload)
+            if (!constantTimeEquals(expectedAuth, suppliedAuth)) return
+
+            when (role) {
+                "host" -> when (action) {
+                    "start" -> authority.startGame(room.roomCode, room.hostToken)
+                    "draw" -> authority.drawNextNumber(room.roomCode, room.hostToken)
+                    "pause" -> authority.pauseGame(room.roomCode, room.hostToken)
+                    "resume" -> authority.resumeGame(room.roomCode, room.hostToken)
+                    else -> return
+                }
+                "player" -> {
+                    val playerId = payload.optString("playerId")
+                    val binding = room.playersByDevice[senderUuid] ?: return
                     when (action) {
                         "ready" -> authority.setPlayerReady(room.roomCode, playerId, binding.token, payload.optBoolean("ready", false))
                         "mark" -> authority.markNumber(room.roomCode, playerId, binding.token,
@@ -106,9 +124,8 @@ class BingoHearthBridge(
                         else -> return
                     }
                 }
-                else -> return
             }
-            room.processedCommands[commandId] = room.sequence + 1
+            room.processedCommands[dedupeKey] = room.sequence + 1
             while (room.processedCommands.size > MAX_DEDUPE_ENTRIES) {
                 val iterator = room.processedCommands.entries.iterator()
                 if (iterator.hasNext()) { iterator.next(); iterator.remove() } else break
@@ -157,6 +174,9 @@ class BingoHearthBridge(
         publishFrame(room.channel, event)
     }
 
+    private fun constantTimeEquals(expected: String, actual: String): Boolean =
+        MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), actual.toByteArray(Charsets.UTF_8))
+
     fun unregisterSession(roomCode: String) {
         val channel = roomByCode.remove(roomCode) ?: return
         rooms.remove(channel)
@@ -172,5 +192,24 @@ class BingoHearthBridge(
         const val GAME_ID = "bingo-family"
         const val PROTOCOL_VERSION = 1
         private const val MAX_DEDUPE_ENTRIES = 512
+
+        /** HMAC-SHA256 signature for a command. The bearer token itself is never sent on the shared channel. */
+        fun signCommand(token: String, sessionId: String, eventId: String, payload: JSONObject): String {
+            val action = payload.optString("action")
+            val canonical = JSONArray()
+                .put(sessionId)
+                .put(eventId)
+                .put(payload.optString("commandId"))
+                .put(payload.optString("actorRole"))
+                .put(payload.optString("playerId"))
+                .put(action)
+                .put(if (action == "ready") payload.optBoolean("ready", false) else JSONObject.NULL)
+                .put(if (action == "mark") payload.optInt("number", -1) else JSONObject.NULL)
+                .put(if (action == "mark") payload.optBoolean("marked", true) else JSONObject.NULL)
+                .toString()
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(token.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+            return mac.doFinal(canonical.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        }
     }
 }
