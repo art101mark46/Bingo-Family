@@ -73,12 +73,11 @@ class BingoEngineTest {
         val (initial, player) = playingState()
         var game = initial
         player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
-        assertThrows(IllegalStateException::class.java) {
-            engine.submitClaim(game, player.id, WinType.LINE, 1L, player.ticket.id)
-        }
-        assertThrows(IllegalStateException::class.java) {
-            engine.submitClaim(game, player.id, WinType.TWO_LINES, 1L, player.ticket.id, listOf(0))
-        }
+        val noRow = engine.submitClaim(game, player.id, WinType.LINE, 1L, player.ticket.id)
+        assertFalse(noRow.pendingClaim!!.valid)
+        assertEquals(GamePhase.CLAIM_PENDING, noRow.phase)
+        val wrongStage = engine.submitClaim(game, player.id, WinType.TWO_LINES, 2L, player.ticket.id, listOf(0))
+        assertFalse(wrongStage.pendingClaim!!.valid)
     }
 
     @Test fun singleWinnerGameCompletesAfterAcceptedClaim() {
