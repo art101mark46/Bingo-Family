@@ -24,6 +24,8 @@ data class PendingClaim(
     val submittedAt: Long,
     val ticketId: String? = null,
     val rowIndices: List<Int> = emptyList(),
+    val valid: Boolean = true,
+    val validationMessage: String? = null,
 )
 data class GameState(
     val phase: GamePhase = GamePhase.LOBBY,
