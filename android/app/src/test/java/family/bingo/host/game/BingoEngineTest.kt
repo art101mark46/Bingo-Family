@@ -76,6 +76,8 @@ class BingoEngineTest {
         val noRow = engine.submitClaim(game, player.id, WinType.LINE, 1L, player.ticket.id)
         assertFalse(noRow.pendingClaim!!.valid)
         assertEquals(GamePhase.CLAIM_PENDING, noRow.phase)
+        assertThrows(IllegalStateException::class.java) { engine.resolveClaim(noRow, true) }
+        assertEquals(GamePhase.PLAYING, engine.resolveClaim(noRow, false).phase)
         val wrongStage = engine.submitClaim(game, player.id, WinType.TWO_LINES, 2L, player.ticket.id, listOf(0))
         assertFalse(wrongStage.pendingClaim!!.valid)
     }
