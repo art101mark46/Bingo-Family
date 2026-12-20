@@ -32,7 +32,7 @@ class LocalBingoApiServer(
 
     fun start() {
         if (!active.compareAndSet(false, true)) return
-        workers = Executors.newCachedThreadPool()
+        workers = Executors.newFixedThreadPool(8)
         acceptThread = Thread({
             try {
                 ServerSocket(port).use { listener ->
@@ -118,6 +118,7 @@ class LocalBingoApiServer(
         }
 
         if (method == "POST" && path == "/api/rooms") {
+            check(HostStatus.activeRoomCode.get().isBlank()) { "A room is already active." }
             val participation = when (body.optString("participation", "HOST_ONLY").uppercase()) {
                 "HOST_ONLY" -> HostParticipation.HOST_ONLY
                 "HOST_AND_PLAYER" -> HostParticipation.HOST_AND_PLAYER
@@ -250,9 +251,6 @@ class LocalBingoApiServer(
             ("HTTP/1.1 $status $reason\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Cache-Control: no-store\r\n" +
-                "Access-Control-Allow-Origin: *\r\n" +
-                "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
-                "Access-Control-Allow-Headers: Content-Type\r\n" +
                 "Connection: close\r\n" +
                 "Content-Length: ${if (status == 204) 0 else bytes.size}\r\n\r\n")
                 .toByteArray(StandardCharsets.US_ASCII),
