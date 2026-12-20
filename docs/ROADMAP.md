@@ -12,12 +12,13 @@
 - [ ] Confirm CI is green
 
 ## Milestone 2 — Hearth local host and LAN sessions
+- [x] Pin Hearth source as a Git submodule at a reviewed commit
 - [x] Confirm the Hearth SDK public API shape and reconnect subscription-ack timing from source
 - [x] Implement the transport-neutral Hearth adapter boundary
 - [x] Implement authoritative session core, random player credentials, host authorization and event sequencing
 - [x] Implement command deduplication and snapshot response
 - [x] Add Node-side host coordinator with injected Hearth SDK client factory
-- [ ] Confirm supported SDK package distribution and pin an installable release/commit
+- [ ] Confirm supported SDK package distribution and pin an installable release
 - [ ] Add private-LAN HTTP join/admission API and runnable Node service bootstrap
 - [ ] Add QR join URL containing a direct LAN address
 - [ ] Complete travel-router and hotspot support and real-device testing
