@@ -5,16 +5,19 @@ A mobile-first, multiplayer British 90-ball bingo game for family and friends.
 ## Project goals
 
 - Play from phones, tablets and desktop browsers without accounts.
-- Create a room with a short join code and QR-friendly URL.
+- Create a room with a short join code and QR-friendly local join URL.
 - Support manual and automatic number calling.
 - Provide an animated caller and a separate presentation screen.
 - Support one-line, two-line and full-house claims with authoritative validation.
-- Start with internet multiplayer; add local/offline multiplayer through [Hearth](https://github.com/art101mark46/Hearth) behind the same networking interface.
+- Make internet-free local multiplayer a first-class mode through [Hearth](https://github.com/art101mark46/Hearth).
+- Support multiple host runtimes: Node.js on laptops/mini PCs and the Hearth Android host runtime.
+- Let iOS, Android and desktop browsers join as clients.
+- Work over either a standalone travel router or a host-device hotspot, without requiring WAN access.
 - Deploy as a lightweight Docker stack, suitable for Unraid and a reverse proxy.
 
 ## Development status
 
-The repository is at the foundation stage. The first milestone establishes the monorepo, a framework-independent bingo engine, core tests, a mobile-first web shell and a mock networking adapter. Features will be added incrementally.
+The project has its 90-ball engine, initial web shell, networking provider contract and versioned client/host protocol in place. The local multiplayer architecture is documented in [Local Multiplayer Architecture](docs/LOCAL_MULTIPLAYER_ARCHITECTURE.md). The Hearth adapter and host runtimes are not implemented yet; the next milestone is a working LAN session with two browser devices.
 
 ## Technology
 
@@ -22,8 +25,21 @@ The repository is at the foundation stage. The first milestone establishes the m
 - pnpm workspaces
 - Framework-independent TypeScript game engine
 - Vitest for tests
-- Networking adapters: mock first, PubNub next, Hearth later
+- Transport-neutral, versioned multiplayer protocol
+- Hearth for local/offline networking
+- A separate internet transport adapter for remote play
 - Docker for deployment
+
+## Host and client support
+
+| Device | Role |
+| --- | --- |
+| Windows/Linux/macOS laptop or mini PC with Node.js host runtime | Host or player |
+| Android device with Hearth host runtime | Host or player |
+| iPhone/iPad browser or PWA | Player |
+| Desktop browser | Player |
+
+A browser PWA is a client, not a general-purpose LAN server. Hosting is provided by a supported Node.js or native Android runtime. See the architecture document for network requirements and limitations.
 
 ## Requirements
 
@@ -56,17 +72,20 @@ apps/
   web/                 React PWA
 packages/
   bingo-engine/        Pure 90-ball rules and game state
-  networking/          Transport-neutral multiplayer contract
+  networking/          Transport-neutral multiplayer contract and protocol
   networking-mock/     Local development adapter
+docs/
+  LOCAL_MULTIPLAYER_ARCHITECTURE.md
 ```
 
 ## Architecture principles
 
 1. The game engine contains no UI, browser or networking dependencies.
 2. The host is authoritative for draws, game state and claim validation.
-3. Clients communicate through typed game events and a transport-neutral interface.
-4. Reconnecting clients will receive a current snapshot before resuming live events.
-5. No player accounts or database are required for the initial family-play experience.
+3. Local and internet transports implement the same networking contract.
+4. Reconnecting clients receive a current snapshot before resuming live events.
+5. Local play requires no player accounts, cloud services or database.
+6. Local join QR codes contain a direct LAN address; discovery is a convenience, not a dependency.
 
 ## Licence
 
