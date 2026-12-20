@@ -25,3 +25,17 @@ Hearth v1 is trusted-LAN only. Never expose its plain WebSocket endpoint directl
 - Add the private-LAN HTTP join/admission listener and deployment container once the SDK distribution route is confirmed.
 - Test the adapter against Node and Android Hearth servers.
 - Test two real browser devices on a travel router or hotspot with WAN disconnected.
+
+## Development checks
+
+From the repository root:
+
+```bash
+pnpm --filter @bingo/networking test
+pnpm --filter @bingo/host-runtime test
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The tests use an in-memory Hearth client to verify reconnect readiness; they do not replace a live integration test against the Node and Android relay implementations.
