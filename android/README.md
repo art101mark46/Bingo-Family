@@ -10,9 +10,39 @@ The Android foreground service now owns the native Kotlin Bingo session authorit
 - Exposes a LAN HTTP API on port 8091 for room creation, player admission, readiness, game start, number drawing, marking, pause/resume, close and authenticated snapshots.
 - Returns host snapshots without a ticket, and player snapshots with only that player's private ticket.
 
+## Hearth game protocol
+
+The Android host now bridges typed Bingo commands and public game-state events over its session channel. The message envelope is:
+
+- `kind`: `command` or `event`
+- `version`: `1`
+- `gameId`: `bingo-family`
+- `sessionId`: the opaque session ID returned when the room is created
+- `eventId`: unique envelope ID
+- `payload`: command or event data
+
+A player first joins over the trusted-LAN admission API, then binds their player token to the UUID they use in their Hearth hello frame:
+
+```http
+POST /api/rooms/<room-code>/admit
+Content-Type: application/json
+
+{"playerId":"<player-id>","playerToken":"<player-token>","deviceId":"<hearth-device-uuid>"}
+```
+
+The host device is bound automatically when the room is created. In host-and-player mode, that same device is bound separately to the host role and the host's player role. Commands identify the intended role; the bridge checks both the Hearth sender UUID and the matching BF credential binding.
+
+Command payloads use `commandId`, `actorRole`, `action`, and (for player actions) `playerId`. Supported actions are player `ready` and `mark`, and host `start`, `draw`, `pause`, and `resume`. Duplicate command IDs are ignored. Accepted commands produce monotonically sequenced public state events.
+
+**Private tickets are never published to the shared Hearth channel.** Players retrieve their own ticket through the authenticated player snapshot endpoint. The shared event contains lobby/game phase, player roster, called numbers, remaining count and winners only.
+
 ## What is not implemented yet
 
-- The native transport is now capable of subscribing and publishing, and the host subscribes to its session channel when a room is created. Bingo game commands/events are not yet dispatched over that channel; the HTTP API remains the current game-control surface.
+- Phone-friendly room creation/join UI, QR code, or served web client.
+- Snapshot request/replay and recovery of missed events after reconnect. Reconnect restores the Hearth subscription, but Hearth does not replay old application events.
+- Persistence if Android kills the service/process.
+- Automatic number caller.
+- Physical-device interoperability testing.
 - No phone-friendly room creation/join UI, QR code, or served web client.
 - No automatic number caller.
 - No reconnect recovery, event sequence replay or persistence.
@@ -57,11 +87,11 @@ The join response contains a player ID and player token. The player then uses `P
 
 Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket.
 
-All request bodies are JSON and are limited to 16 KB. The host subscribes to the session's bf1.<sessionId> channel when a room is created. Native pub/sub is now implemented, but typed Bingo game events and commands are not yet bridged to it.
+All request bodies are JSON and are limited to 16 KB. The admission endpoint requires a valid player token before binding a player to a Hearth device UUID. Treat the HTTP API as trusted-LAN-only; it is plain HTTP.
 
 ## Security note
 
-This proof of concept is for a trusted local network only. The HTTP API is unauthenticated for room creation/join admission, while host and player actions/snapshots require their respective tokens. Plain `ws://` is used where configured. Do not expose either service to the public internet or forward these ports from a router.
+This proof of concept is for a trusted local network only. Room creation and initial join are admission steps on the local network; player-to-device binding requires the player token. Host and player actions/snapshots require their respective tokens. Plain `ws://` is used where configured. Do not expose either service to the public internet or forward these ports from a router.
 
 ## Build and test
 
