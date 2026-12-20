@@ -29,8 +29,8 @@ const modal=document.createElement("div");modal.id="claimModal";modal.className=
 modal.innerHTML='<section class="modal"><h2>Claim submitted</h2><p><strong>'+esc(player?.name||"A player")+'</strong> is claiming <strong>'+esc(stage)+'</strong>.</p><p>Card #'+esc(String(claim.ticketId||"").slice(-6).toUpperCase())+'</p>'+(role==="host"?'<p><strong>Automatic check: '+(claim.valid?'The claim is valid.':'The claim is not valid.')+'</strong></p><p>'+esc(claim.validationMessage||'The selected pattern has been checked against the called numbers.')+'</p><p>Claimed row(s): '+esc((claim.rowIndices||[]).map(n=>n+1).join(", ")||"Not applicable")+'</p><div class="buttons"><button id="modalAccept" '+(claim.valid?'':'disabled')+'>Confirm claim</button><button class="secondary" id="modalReject">Reject claim</button></div>':'<p class="muted">The game is paused while the host checks this claim.</p><button class="secondary wide" id="modalDismiss">OK</button>')+'</section>';
 document.body.appendChild(modal);
 modal.querySelector("#modalDismiss")?.addEventListener("click",()=>modal.remove());
-modal.querySelector("#modalAccept")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/claim-accept",{hostToken:host.hostToken});modal.remove();await hostRefresh(host)}catch(e){say(e.message,true)}});
-modal.querySelector("#modalReject")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/claim-reject",{hostToken:host.hostToken});modal.remove();await hostRefresh(host)}catch(e){say(e.message,true)}});
+modal.querySelector("#modalAccept")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/claim-accept",{hostToken:host.hostToken});modal.remove();await hostRefresh(host);showClaimOutcome(claim,true)}catch(e){say(e.message,true)}});
+modal.querySelector("#modalReject")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/claim-reject",{hostToken:host.hostToken});modal.remove();await hostRefresh(host);showClaimOutcome(claim,false)}catch(e){say(e.message,true)}});
 }
 function showRematchModal(role,host=null){
 document.querySelector("#rematchModal")?.remove();
@@ -45,7 +45,8 @@ modal.querySelector("#hostLeave")?.addEventListener("click",async()=>{await call
 modal.querySelector("#startRematch")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/rematch-start",{hostToken:host.hostToken});modal.remove();await hostRefresh(host)}catch(e){say(e.message,true)}});
 }else{
 const playerId=creds?.playerId,hasVoted=Object.prototype.hasOwnProperty.call(votes,playerId);
-modal.innerHTML='<section class="modal"><h2>Full House! 🎉</h2><p>Would you like another game?</p>'+(hasVoted?'<p>You chose '+(votes[playerId]?'to continue':'to leave')+'. Waiting for the host and other players.</p>':'<div class="buttons"><button id="voteContinue">Play another game</button><button class="secondary" id="voteLeave">Leave the next game</button></div>')+'</section>';
+modal.innerHTML='<section class="modal"><h2>Full House! 🎉</h2><p>Would you like another game?</p>'+(hasVoted?'<p>You chose '+(votes[playerId]?'to continue':'to leave')+'. Waiting for the host and other players.</p><button class="secondary wide" id="voteDismiss">Close</button>':'<div class="buttons"><button id="voteContinue">Play another game</button><button class="secondary" id="voteLeave">Leave the next game</button></div>')+'</section>';
+modal.querySelector("#voteDismiss")?.addEventListener("click",()=>modal.remove());
 modal.querySelector("#voteContinue")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/rematch-vote",{playerId:creds.playerId,playerToken:creds.playerToken,continuePlaying:true});await refresh()}catch(e){say(e.message,true)}});
 modal.querySelector("#voteLeave")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/rematch-vote",{playerId:creds.playerId,playerToken:creds.playerToken,continuePlaying:false});await refresh()}catch(e){say(e.message,true)}});
 }
