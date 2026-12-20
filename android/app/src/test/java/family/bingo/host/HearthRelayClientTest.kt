@@ -67,7 +67,7 @@ class HearthRelayClientTest {
         val receivedMessage = AtomicReference<JSONObject?>()
         val receivedSender = AtomicReference<String?>()
         val client = HearthRelayClient(
-            server.url("/").toString(),
+            server.url("/").toString().replace("http://", "ws://"),
             "bf-host-device",
             null,
             { state, _ -> if (state == "connected") connected.countDown() },
