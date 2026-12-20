@@ -1,0 +1,273 @@
+package family.bingo.host
+
+import family.bingo.host.session.BingoSessionAuthority
+import family.bingo.host.session.HostParticipation
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URI
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Trusted-LAN HTTP API for the Android-owned Bingo session authority.
+ *
+ * This is an early integration surface, not an internet-facing server. Player and
+ * host tokens are bearer credentials and must only be sent over a trusted local
+ * network. The browser client will be added in a later slice.
+ */
+class LocalBingoApiServer(
+    private val authority: BingoSessionAuthority,
+    private val port: Int = 8091,
+) {
+    private val active = AtomicBoolean(false)
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var workers: ExecutorService? = null
+    private var acceptThread: Thread? = null
+
+    fun start() {
+        if (!active.compareAndSet(false, true)) return
+        workers = Executors.newCachedThreadPool()
+        acceptThread = Thread({
+            try {
+                ServerSocket(port).use { listener ->
+                    server = listener
+                    while (active.get()) {
+                        val client = listener.accept()
+                        workers?.execute { handle(client) } ?: client.close()
+                    }
+                }
+            } catch (error: Exception) {
+                if (active.get()) HostStatus.lastError.set("Local Bingo API: ${error.message}")
+            } finally {
+                active.set(false)
+                server = null
+            }
+        }, "bf-local-api").apply { isDaemon = true; start() }
+    }
+
+    private fun handle(socket: Socket) {
+        socket.use { client ->
+            try {
+                client.soTimeout = 5000
+                val input = BufferedInputStream(client.getInputStream())
+                val requestLine = readLine(input) ?: return
+                val requestParts = requestLine.split(" ")
+                if (requestParts.size < 2) {
+                    respond(client, 400, JSONObject().put("error", "Invalid request"))
+                    return
+                }
+                val method = requestParts[0].uppercase()
+                val uri = URI(requestParts[1])
+                val path = uri.path ?: "/"
+                val headers = linkedMapOf<String, String>()
+                while (true) {
+                    val line = readLine(input) ?: break
+                    if (line.isEmpty()) break
+                    val separator = line.indexOf(':')
+                    if (separator > 0) headers[line.substring(0, separator).trim().lowercase()] =
+                        line.substring(separator + 1).trim()
+                }
+                if (method == "OPTIONS") {
+                    respond(client, 204, JSONObject())
+                    return
+                }
+                val length = headers["content-length"]?.toIntOrNull() ?: 0
+                if (length !in 0..MAX_BODY_BYTES) {
+                    respond(client, 413, JSONObject().put("error", "Request body too large"))
+                    return
+                }
+                val bytes = ByteArray(length)
+                var offset = 0
+                while (offset < length) {
+                    val count = input.read(bytes, offset, length - offset)
+                    if (count < 0) throw IllegalArgumentException("Incomplete request body")
+                    offset += count
+                }
+                val body = if (length == 0) JSONObject() else JSONObject(String(bytes, StandardCharsets.UTF_8))
+                val result = route(method, path, body)
+                respond(client, 200, result)
+            } catch (error: IllegalArgumentException) {
+                respond(client, 400, JSONObject().put("error", error.message ?: "Invalid request"))
+            } catch (error: IllegalStateException) {
+                respond(client, 403, JSONObject().put("error", error.message ?: "Request rejected"))
+            } catch (error: Exception) {
+                respond(client, 500, JSONObject().put("error", "Local API error"))
+            }
+        }
+    }
+
+    private fun route(method: String, path: String, body: JSONObject): JSONObject {
+        if (method == "GET" && path == "/health") {
+            return JSONObject()
+                .put("ok", HostStatus.running.get())
+                .put("service", "bingo-family-android-host")
+                .put("relayConnected", HostStatus.relayConnected.get())
+                .put("relayState", HostStatus.relayState.get())
+                .put("relayUrl", HostStatus.relayUrl.get())
+                .put("deviceId", HostStatus.deviceId.get())
+                .put("roomCode", HostStatus.activeRoomCode.get())
+                .put("lastError", HostStatus.lastError.get())
+        }
+
+        if (method == "POST" && path == "/api/rooms") {
+            val participation = when (body.optString("participation", "HOST_ONLY").uppercase()) {
+                "HOST_ONLY" -> HostParticipation.HOST_ONLY
+                "HOST_AND_PLAYER" -> HostParticipation.HOST_AND_PLAYER
+                else -> throw IllegalArgumentException("Unknown host participation mode.")
+            }
+            val credentials = authority.createSession(
+                hostName = body.optString("hostName", ""),
+                participation = participation,
+                allowMultipleWinners = body.optBoolean("allowMultipleWinners", true),
+            )
+            HostStatus.activeRoomCode.set(credentials.roomCode)
+            val response = JSONObject()
+                .put("roomCode", credentials.roomCode)
+                .put("sessionId", credentials.sessionId)
+                .put("hostId", credentials.hostId)
+                .put("hostToken", credentials.hostToken)
+                .put("participation", credentials.participation.name)
+            credentials.playerId?.let { response.put("playerId", it) }
+            credentials.playerToken?.let { response.put("playerToken", it) }
+            return response
+        }
+
+        val parts = path.trim('/').split('/')
+        if (parts.size < 3 || parts[0] != "api" || parts[1] != "rooms") {
+            throw NoSuchElementException("Endpoint not found.")
+        }
+        val roomCode = parts[2]
+        val action = parts.getOrNull(3) ?: throw NoSuchElementException("Endpoint not found.")
+
+        if (method == "POST" && action == "join") {
+            val credentials = authority.joinSession(roomCode, body.optString("playerName", ""))
+            return JSONObject()
+                .put("roomCode", credentials.roomCode)
+                .put("playerId", credentials.playerId)
+                .put("playerToken", credentials.playerToken)
+        }
+        if (method == "POST" && action == "snapshot") {
+            return when (body.optString("role").lowercase()) {
+                "host" -> snapshotJson(authority.hostSnapshot(roomCode, body.optString("token", "")))
+                "player" -> snapshotJson(authority.playerSnapshot(
+                    roomCode, body.optString("playerId", ""), body.optString("token", ""),
+                ))
+                else -> throw IllegalArgumentException("Snapshot role must be host or player.")
+            }
+        }
+        if (method != "POST") throw NoSuchElementException("Endpoint not found.")
+
+        when (action) {
+            "ready" -> authority.setPlayerReady(
+                roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                body.optBoolean("ready", false),
+            )
+            "start" -> authority.startGame(roomCode, body.optString("hostToken", ""))
+            "draw" -> return JSONObject().put("number", authority.drawNextNumber(roomCode, body.optString("hostToken", "")))
+            "pause" -> authority.pauseGame(roomCode, body.optString("hostToken", ""))
+            "resume" -> authority.resumeGame(roomCode, body.optString("hostToken", ""))
+            "mark" -> authority.markNumber(
+                roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                body.optInt("number", -1), body.optBoolean("marked", true),
+            )
+            "close" -> {
+                authority.closeSession(roomCode, body.optString("hostToken", ""))
+                if (HostStatus.activeRoomCode.get() == roomCode) HostStatus.activeRoomCode.set("")
+            }
+            else -> throw NoSuchElementException("Endpoint not found.")
+        }
+        return JSONObject().put("ok", true)
+    }
+
+    private fun snapshotJson(snapshot: family.bingo.host.session.PlayerSessionSnapshot): JSONObject {
+        val players = JSONArray()
+        snapshot.players.forEach { player ->
+            players.put(JSONObject()
+                .put("id", player.id)
+                .put("name", player.name)
+                .put("ready", player.ready)
+                .put("connected", player.connected))
+        }
+        val called = JSONArray()
+        snapshot.calledNumbers.forEach(called::put)
+        val winners = JSONArray()
+        snapshot.winnerIds.forEach(winners::put)
+        val response = JSONObject()
+            .put("roomCode", snapshot.roomCode)
+            .put("sessionId", snapshot.sessionId)
+            .put("phase", snapshot.phase.name)
+            .put("hostParticipation", snapshot.hostParticipation.name)
+            .put("players", players)
+            .put("calledNumbers", called)
+            .put("remainingCount", snapshot.remainingCount)
+            .put("winnerIds", winners)
+        snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
+        snapshot.yourTicket?.let { ticket ->
+            val rows = JSONArray()
+            ticket.rows.forEach { row ->
+                val values = JSONArray()
+                row.forEach { value -> values.put(value ?: JSONObject.NULL) }
+                rows.put(values)
+            }
+            response.put("yourTicket", JSONObject().put("id", ticket.id).put("rows", rows))
+        }
+        return response
+    }
+
+    private fun readLine(input: BufferedInputStream): String? {
+        val bytes = ByteArrayOutputStream()
+        while (bytes.size() <= MAX_HEADER_LINE_BYTES) {
+            val value = input.read()
+            if (value < 0) return if (bytes.size() == 0) null else bytes.toString("US-ASCII")
+            if (value == 10) break
+            if (value != 13) bytes.write(value)
+        }
+        require(bytes.size() <= MAX_HEADER_LINE_BYTES) { "HTTP header line too long." }
+        return bytes.toString("US-ASCII")
+    }
+
+    private fun respond(socket: Socket, status: Int, body: JSONObject) {
+        val reason = when (status) {
+            200 -> "OK"
+            204 -> "No Content"
+            400 -> "Bad Request"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            413 -> "Payload Too Large"
+            else -> "Internal Server Error"
+        }
+        val bytes = body.toString().toByteArray(StandardCharsets.UTF_8)
+        val output = socket.getOutputStream()
+        output.write(
+            ("HTTP/1.1 $status $reason\r\n" +
+                "Content-Type: application/json; charset=utf-8\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Content-Type\r\n" +
+                "Connection: close\r\n" +
+                "Content-Length: ${if (status == 204) 0 else bytes.size}\r\n\r\n")
+                .toByteArray(StandardCharsets.US_ASCII),
+        )
+        if (status != 204) output.write(bytes)
+        output.flush()
+    }
+
+    fun stop() {
+        active.set(false)
+        try { server?.close() } catch (_: Exception) { }
+        workers?.shutdownNow()
+        acceptThread?.interrupt()
+    }
+
+    companion object {
+        private const val MAX_BODY_BYTES = 16 * 1024
+        private const val MAX_HEADER_LINE_BYTES = 8 * 1024
+    }
+}
