@@ -1,22 +1,23 @@
 # Bingo Family Android host spike
 
-This is the native Android host proof of concept. The foreground service now owns a Kotlin Bingo session authority and exposes a LAN HTTP API. It is still not a complete multi-device playable client.
+The Android foreground service now owns the native Kotlin Bingo session authority and exposes a small LAN HTTP API. This is an integration milestone, not yet a complete multi-device playable client.
 
-## What it proves
+## What it currently does
 
-- A native Android foreground service can remain active while the activity is backgrounded.
-- The BF app connects as a normal Hearth v1 WebSocket client to an already-running Hearth relay.
-- It sends the v1 `hello` frame and waits for a valid `welcome`.
-- It exposes a small LAN-reachable `GET /health` endpoint on port 8091.
+- Runs a foreground Android service.
+- Connects as a normal Hearth v1 WebSocket client to an already-running Hearth relay and completes the hello/welcome handshake.
+- Owns an in-memory `BingoSessionAuthority` for the lifetime of the service.
+- Exposes a LAN HTTP API on port 8091 for room creation, player admission, readiness, game start, number drawing, marking, pause/resume, close and authenticated snapshots.
+- Returns host snapshots without a ticket, and player snapshots with only that player's private ticket.
 
-The status endpoint reports relay connection state, device UUID and last error. It exposes no player credentials or game controls.
+## What is not implemented yet
 
-## What it does not do yet
-
-- It does not start or bind Hearth's private Android service.
-- It does not create a Bingo Family room or implement the BF game authority.
-- It does not serve the web UI, admit players, manage tickets or call numbers.
-- It does not implement automatic reconnect yet.
+- Game events and player commands are not yet published through Hearth. The HTTP API is a temporary direct-LAN development surface.
+- No phone-friendly room creation/join UI, QR code, or served web client.
+- No automatic number caller.
+- No reconnect recovery, event sequence replay or persistence.
+- If Android kills the service/process, its in-memory sessions are lost.
+- No physical-device interoperability test has yet been completed.
 
 ## Run
 
@@ -28,14 +29,11 @@ From another device on the same Wi-Fi/hotspot, open:
 http://<android-host-ip>:8091/health
 ```
 
-A successful relay connection reports `"relayConnected":true`.
-
-Use the host phone's actual LAN address, not `localhost`, on the second device. Android hotspot client isolation and firewall behaviour vary by device/vendor and must be tested.
-
+A successful relay connection reports `"relayConnected":true`. Use the host phone's actual LAN address, not `localhost`, on the second device. Android hotspot client isolation and firewall behaviour vary by device/vendor and must be tested.
 
 ## Local session API (development only)
 
-The host service starts the API at `http://<android-host-ip>:8091`. It is intended for a trusted local network only. The API uses plain HTTP and bearer tokens; do not expose it to the public internet or forward the port.
+The API is available at `http://<android-host-ip>:8091`. It is intended for a trusted local network only. It uses plain HTTP and bearer tokens; do not expose it to the public internet or forward the port.
 
 Create a host-only room:
 
@@ -45,7 +43,7 @@ curl -X POST http://<host-ip>:8091/api/rooms \
   -d '{"hostName":"Caller","participation":"HOST_ONLY"}'
 ```
 
-Use `"participation":"HOST_AND_PLAYER"` if the host should also receive a private ticket. The response contains a room code and host token; keep the token private.
+Use `"participation":"HOST_AND_PLAYER"` if the host should also receive a private ticket. The response contains a room code and host token. Keep the token private. In host-and-player mode it also contains the host's separate player ID and player token.
 
 Join as a player:
 
@@ -55,40 +53,25 @@ curl -X POST http://<host-ip>:8091/api/rooms/<room-code>/join \
   -d '{"playerName":"Player 1"}'
 ```
 
-The join response contains a player ID and player token. The player then uses `POST /api/rooms/<room-code>/ready` with `playerId`, `playerToken` and `ready`. The host uses `POST /start`, `/draw`, `/pause`, `/resume` or `/close` with `hostToken`. Players use `POST /mark` with their player credentials, number and `marked`. Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`.
+The join response contains a player ID and player token. The player then uses `POST /api/rooms/<room-code>/ready` with `playerId`, `playerToken` and `ready`. The host uses `POST /start`, `/draw`, `/pause`, `/resume` or `/close` under the same room path with `hostToken`. Players use `POST /mark` with their player credentials, number and `marked`.
 
-All request bodies are JSON. The API limits request bodies to 16 KB. This development API is not yet the Hearth transport and does not provide live updates to other devices; that is a separate integration step.
+Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket.
+
+All request bodies are JSON and are limited to 16 KB. This API does not yet use Hearth to relay game updates; that is the next networking integration slice.
 
 ## Security note
 
-This POC is for a trusted local network only. It uses plain `ws://` where configured and its health endpoint is unauthenticated. Do not expose either service to the public internet or forward these ports from a router.
+This proof of concept is for a trusted local network only. The HTTP API is unauthenticated for room creation/join admission, while host and player actions/snapshots require their respective tokens. Plain `ws://` is used where configured. Do not expose either service to the public internet or forward these ports from a router.
 
-## Build
+## Build and test
 
-From this directory with Android SDK installed:
-
-```bash
-gradle :app:assembleDebug
-```
-
-
-## Native game rules foundation
-
-The Android app now contains a platform-independent Kotlin implementation of the 90-ball game rules in `family.bingo.host.game`:
-
-- Ticket generation and validation (three rows, five numbers per row, valid 1–90 columns).
-- Lobby/player setup and game phase transitions.
-- Number drawing without repeats.
-- Player ticket marking with called-number and own-ticket validation.
-- Pause/resume.
-- Line, two-line and full-house claim validation and resolution.
-
-The TypeScript implementation in `packages/bingo-engine` remains the behavioural reference. The Kotlin unit tests cover shared rule scenarios, but this is an initial parity suite rather than a formal exhaustive equivalence proof.
-
-Run the JVM tests with:
+From the `android` directory with Android SDK and Gradle installed:
 
 ```bash
 gradle :app:testDebugUnitTest
+gradle :app:assembleDebug
 ```
 
-**Scope boundary:** this adds the native game rules only. It does not yet add Kotlin session authority, room/player credentials, host-only versus host-and-player admission, Hearth publish/subscribe, snapshots, or automatic calling. Those belong in the next implementation slice after this rules layer is validated.
+## Native game rules
+
+The Kotlin game engine implements 90-ball ticket generation/validation, player setup, game phases, no-repeat number drawing, ticket marking, pause/resume, and line/two-line/full-house claim validation. The TypeScript implementation in `packages/bingo-engine` remains the behavioural reference. Current Kotlin tests are an initial parity suite, not an exhaustive equivalence proof.
