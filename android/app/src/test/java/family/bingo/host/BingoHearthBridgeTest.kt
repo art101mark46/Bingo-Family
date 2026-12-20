@@ -80,6 +80,31 @@ class BingoHearthBridgeTest {
         }
     }
 
+    @Test fun snapshotBarrierReturnsSequenceMatchingPrivatePlayerState() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val player = authority.joinSession(host.roomCode, "Player")
+        val published = CountDownLatch(1)
+        val bridge = BingoHearthBridge(authority) { _, _ ->
+            published.countDown()
+            CompletableFuture.completedFuture("snapshot-test")
+        }
+        bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
+        try {
+            bridge.publishCurrentState(host.roomCode, "player-joined")
+            val result = bridge.snapshotAtCurrentSequence(host.roomCode) {
+                authority.playerSnapshot(host.roomCode, player.playerId, player.playerToken)
+            }
+            assertTrue("Snapshot barrier should drain earlier queued publication", published.await(3, TimeUnit.SECONDS))
+            assertEquals(1L, result.sequence)
+            assertEquals(player.playerId, result.snapshot.yourPlayerId)
+            assertTrue(result.snapshot.yourTicket != null)
+            assertTrue(result.snapshot.yourMarkedNumbers.isEmpty())
+        } finally {
+            bridge.close()
+        }
+    }
+
     private fun command(sessionId: String, id: String, role: String, playerId: String?, action: String): JSONObject {
         val payload = JSONObject().put("commandId", id).put("actorRole", role).put("action", action)
         playerId?.let { payload.put("playerId", it) }

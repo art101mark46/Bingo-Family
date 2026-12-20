@@ -185,13 +185,16 @@ class LocalBingoApiServer(
             return JSONObject().put("ok", true)
         }
         if (method == "POST" && action == "snapshot") {
-            return when (body.optString("role").lowercase()) {
-                "host" -> snapshotJson(authority.hostSnapshot(roomCode, body.optString("token", "")))
-                "player" -> snapshotJson(authority.playerSnapshot(
-                    roomCode, body.optString("playerId", ""), body.optString("token", ""),
-                ))
-                else -> throw IllegalArgumentException("Snapshot role must be host or player.")
+            val sequenced = bridge.snapshotAtCurrentSequence(roomCode) {
+                when (body.optString("role").lowercase()) {
+                    "host" -> authority.hostSnapshot(roomCode, body.optString("token", ""))
+                    "player" -> authority.playerSnapshot(
+                        roomCode, body.optString("playerId", ""), body.optString("token", ""),
+                    )
+                    else -> throw IllegalArgumentException("Snapshot role must be host or player.")
+                }
             }
+            return snapshotJson(sequenced.snapshot).put("eventSequence", sequenced.sequence)
         }
         if (method != "POST") throw NoSuchElementException("Endpoint not found.")
 
