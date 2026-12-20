@@ -84,6 +84,24 @@ class BingoSessionAuthorityTest {
         )
     }
 
+    @Test fun playerSnapshotIncludesOnlyThatPlayersMarks() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_AND_PLAYER)
+        val guest = authority.joinSession(host.roomCode, "Guest")
+        authority.setPlayerReady(host.roomCode, host.playerId!!, host.playerToken!!, true)
+        authority.setPlayerReady(guest.roomCode, guest.playerId, guest.playerToken, true)
+        authority.startGame(host.roomCode, host.hostToken)
+
+        val hostNumbers = authority.playerSnapshot(host.roomCode, host.playerId, host.playerToken)
+            .yourTicket!!.rows.flatten().filterNotNull().toSet()
+        var called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        while (called !in hostNumbers) called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        authority.markNumber(host.roomCode, host.playerId, host.playerToken, called, true)
+
+        assertEquals(setOf(called), authority.playerSnapshot(host.roomCode, host.playerId, host.playerToken).yourMarkedNumbers)
+        assertTrue(authority.playerSnapshot(guest.roomCode, guest.playerId, guest.playerToken).yourMarkedNumbers.isEmpty())
+    }
+
     @Test fun hostSnapshotRequiresValidHostToken() {
         val authority = BingoSessionAuthority()
         val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
