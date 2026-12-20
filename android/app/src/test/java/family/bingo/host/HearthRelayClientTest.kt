@@ -82,7 +82,7 @@ class HearthRelayClientTest {
             assertTrue("Hearth welcome was not received", connected.await(3, TimeUnit.SECONDS))
             client.subscribe("bf1.test-session").get(3, TimeUnit.SECONDS)
             assertTrue("Subscribed channel message was not delivered", received.await(3, TimeUnit.SECONDS))
-            assertEquals(42, receivedMessage.get()?.optInt("value"))
+            assertEquals(42, receivedMessage.get()!!.optInt("value"))
             assertEquals("another-device", receivedSender.get())
 
             val timetoken = client.publish(
