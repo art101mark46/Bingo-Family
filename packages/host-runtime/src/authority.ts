@@ -1,5 +1,5 @@
 import {
-  addPlayer, createGame, drawNumber, generateTicket, pauseGame, resolveClaim,
+  addPlayer, createGame, drawNumber as drawGameNumber, generateTicket, markNumber, pauseGame, resolveClaim,
   resumeGame, setReady, startGame, submitClaim,
 } from "@bingo/bingo-engine";
 import type { GameState } from "@bingo/bingo-engine";
@@ -24,7 +24,7 @@ interface PlayerRecord {
 interface SessionRecord {
   readonly roomCode: string; readonly sessionId: string; readonly channel: string;
   readonly hostPlayerId: string; readonly players: Map<string, PlayerRecord>;
-  readonly tokens: Map<string, string>; readonly processedCommands: Set<string>;
+  readonly tokens: Map<string, string>; readonly processedCommands: Set<string>; readonly processedDraws: Map<string, number>;
   game: GameState; sequence: number; closed: boolean;
 }
 export interface AuthorityResult {
@@ -62,7 +62,7 @@ export class BingoSessionAuthority {
     this.sessions.set(roomCode, {
       roomCode, sessionId, channel, hostPlayerId,
       players: new Map([[hostPlayerId, host]]), tokens: new Map([[hostPlayerId, token]]),
-      processedCommands: new Set(), game, sequence: 0, closed: false,
+      processedCommands: new Set(), processedDraws: new Map(), game, sequence: 0, closed: false,
     });
     return { roomCode, sessionId, channel, playerId: hostPlayerId, playerToken: token, isHost: true };
   }
@@ -161,7 +161,7 @@ export class BingoSessionAuthority {
   getSnapshotForPlayer(roomCode: string, playerId: string, token: string): SessionSnapshot {
     const session = this.requireSession(roomCode);
     this.authenticatePlayer(session, playerId, token);
-    return this.snapshot(session);
+    return this.snapshot(session, playerId);
   }
 
   setPlayerReady(roomCode: string, playerId: string, token: string, ready: boolean): void {
@@ -180,6 +180,34 @@ export class BingoSessionAuthority {
     if (session.players.size < 2) throw new Error("At least two players are needed to start.");
     if ([...session.players.values()].some((item) => !item.ready)) throw new Error("Every player must be ready before starting.");
     session.game = startGame(setReady(session.game));
+    this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
+  }
+
+  drawNextNumber(roomCode: string, playerId: string, token: string, commandId: string): number {
+    const session = this.requireSession(roomCode);
+    const player = this.authenticatePlayer(session, playerId, token);
+    if (player.id !== session.hostPlayerId) throw new Error("Only the host can call numbers.");
+    if (typeof commandId !== "string" || commandId.length < 8 || commandId.length > 128) throw new Error("Invalid draw command ID.");
+    const key = `${player.id}:${commandId}`;
+    const previous = session.processedDraws.get(key);
+    if (previous !== undefined) return previous;
+    session.game = drawGameNumber(session.game);
+    const number = session.game.calledNumbers[session.game.calledNumbers.length - 1]!;
+    session.processedDraws.set(key, number);
+    if (session.processedDraws.size > 1000) {
+      const oldest = session.processedDraws.keys().next().value as string | undefined;
+      if (oldest) session.processedDraws.delete(oldest);
+    }
+    this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
+    return number;
+  }
+
+  markPlayerNumber(roomCode: string, playerId: string, token: string, number: number, marked: boolean): void {
+    const session = this.requireSession(roomCode);
+    this.authenticatePlayer(session, playerId, token);
+    const next = markNumber(session.game, playerId, number, marked);
+    if (next === session.game) return;
+    session.game = next;
     this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
   }
 
@@ -209,33 +237,40 @@ export class BingoSessionAuthority {
         return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.pause-game": session.game = pauseGame(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.resume-game": session.game = resumeGame(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
-      case "host.draw-number": session.game = drawNumber(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
+      case "host.draw-number": session.game = drawGameNumber(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "player.submit-claim": session.game = submitClaim(session.game, player.id, command.winType); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.resolve-claim": session.game = resolveClaim(session.game, command.accepted); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "player.mark-number":
-        if (!Number.isInteger(command.number) || command.number < 1 || command.number > 90) throw new Error("Bingo numbers must be between 1 and 90.");
-        return [];
+        session.game = markNumber(session.game, player.id, command.number, command.marked);
+        return [this.emit(session, { type: "game.updated", game: session.game })];
       default: throw new Error("Unsupported command.");
     }
   }
 
   private emit(session: SessionRecord, event: ServerEvent): GameEnvelope<EventEnvelope> {
     session.sequence += 1;
+    const safeEvent: ServerEvent = event.type === "game.updated"
+      ? { ...event, game: { ...event.game, players: event.game.players.map(({ id: playerId, name, connected }) => ({ id: playerId, name, connected })) } }
+      : event;
     return {
       kind: "event", version: GAME_ENVELOPE_VERSION, gameId: GAME_ID,
       sessionId: session.sessionId, eventId: id(),
-      payload: { protocolVersion: NETWORK_PROTOCOL_VERSION, sequence: session.sequence, emittedAt: Date.now(), event },
+      payload: { protocolVersion: NETWORK_PROTOCOL_VERSION, sequence: session.sequence, emittedAt: Date.now(), event: safeEvent },
     };
   }
   private broadcast(session: SessionRecord, events: readonly GameEnvelope<EventEnvelope>[]): void {
     for (const event of events) void Promise.resolve(this.publish(session.channel, event)).catch(() => undefined);
   }
-  private snapshot(session: SessionRecord): SessionSnapshot {
+  private snapshot(session: SessionRecord, viewerId?: string): SessionSnapshot {
+    const gamePlayers = session.game.players.map((player) => ({
+      id: player.id, name: player.name, connected: player.connected,
+      ...(player.id === viewerId ? { ticket: player.ticket, markedNumbers: player.markedNumbers ?? [] } : {}),
+    }));
     return {
       protocolVersion: NETWORK_PROTOCOL_VERSION, roomCode: session.roomCode,
       hostPlayerId: session.hostPlayerId,
       players: [...session.players.values()].map((player) => this.publicPlayer(player)),
-      game: session.game, eventSequence: session.sequence,
+      game: { ...session.game, players: gamePlayers }, eventSequence: session.sequence,
     };
   }
   private publicPlayer(player: PlayerRecord): SessionPlayer {

@@ -17,6 +17,8 @@ export interface Player {
   readonly name: string;
   readonly ticket: BingoTicket;
   readonly connected: boolean;
+  /** Numbers the player has marked on their own ticket. */
+  readonly markedNumbers?: readonly number[];
 }
 
 export interface PendingClaim {
