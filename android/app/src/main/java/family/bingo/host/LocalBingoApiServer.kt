@@ -278,6 +278,7 @@ class LocalBingoApiServer(
                 authority.submitClaim(
                     roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
                     winType, body.optString("ticketId").takeIf { it.isNotBlank() },
+                    (body.optJSONArray("rowIndices") ?: JSONArray()).let { rows -> (0 until rows.length()).map { rows.getInt(it) } },
                 )
                 bridge.publishCurrentState(roomCode, "claim")
             }
@@ -356,6 +357,7 @@ class LocalBingoApiServer(
             .put("highlightCalledNumbers", snapshot.highlightCalledNumbers)
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
+            .put("winningStage", snapshot.winningStage.name)
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->
             val rows = JSONArray()
@@ -371,7 +373,8 @@ class LocalBingoApiServer(
                 .put("playerId", claim.playerId)
                 .put("winType", claim.winType.name)
                 .put("ticketId", claim.ticketId ?: JSONObject.NULL)
-                .put("submittedAt", claim.submittedAt))
+                .put("submittedAt", claim.submittedAt)
+                .put("rowIndices", JSONArray(claim.rowIndices)))
         }
         return response
     }
