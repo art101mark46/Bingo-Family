@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LocalBingoApiServer(
     private val authority: BingoSessionAuthority,
     private val relay: HearthRelayClient,
+    private val bridge: BingoHearthBridge,
     private val port: Int = 8091,
 ) {
     private val active = AtomicBoolean(false)
@@ -140,6 +141,10 @@ class LocalBingoApiServer(
                 authority.closeSession(credentials.roomCode, credentials.hostToken)
                 throw IllegalStateException("Could not subscribe to the Bingo session channel: ${error.cause?.message ?: error.message}")
             }
+            bridge.registerSession(credentials.roomCode, credentials.sessionId, credentials.hostToken, HostStatus.deviceId.get())
+            if (credentials.playerId != null && credentials.playerToken != null) {
+                bridge.registerPlayer(credentials.roomCode, credentials.playerId, credentials.playerToken, HostStatus.deviceId.get())
+            }
             HostStatus.activeRoomCode.set(credentials.roomCode)
             HostStatus.activeChannel.set(channel)
             val response = JSONObject()
@@ -163,10 +168,21 @@ class LocalBingoApiServer(
 
         if (method == "POST" && action == "join") {
             val credentials = authority.joinSession(roomCode, body.optString("playerName", ""))
+            bridge.publishCurrentState(roomCode, "player-joined")
             return JSONObject()
                 .put("roomCode", credentials.roomCode)
                 .put("playerId", credentials.playerId)
                 .put("playerToken", credentials.playerToken)
+        }
+        if (method == "POST" && action == "admit") {
+            bridge.registerPlayer(
+                roomCode,
+                body.optString("playerId", ""),
+                body.optString("playerToken", ""),
+                body.optString("deviceId", ""),
+            )
+            bridge.publishCurrentState(roomCode, "player-admitted")
+            return JSONObject().put("ok", true)
         }
         if (method == "POST" && action == "snapshot") {
             return when (body.optString("role").lowercase()) {
@@ -180,20 +196,36 @@ class LocalBingoApiServer(
         if (method != "POST") throw NoSuchElementException("Endpoint not found.")
 
         when (action) {
-            "ready" -> authority.setPlayerReady(
-                roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
-                body.optBoolean("ready", false),
-            )
-            "start" -> authority.startGame(roomCode, body.optString("hostToken", ""))
-            "draw" -> return JSONObject().put("number", authority.drawNextNumber(roomCode, body.optString("hostToken", "")))
-            "pause" -> authority.pauseGame(roomCode, body.optString("hostToken", ""))
-            "resume" -> authority.resumeGame(roomCode, body.optString("hostToken", ""))
-            "mark" -> authority.markNumber(
-                roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
-                body.optInt("number", -1), body.optBoolean("marked", true),
-            )
+            "ready" -> {
+                authority.setPlayerReady(roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                    body.optBoolean("ready", false))
+                bridge.publishCurrentState(roomCode, "ready")
+            }
+            "start" -> {
+                authority.startGame(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "start")
+            }
+            "draw" -> {
+                val number = authority.drawNextNumber(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "draw")
+                return JSONObject().put("number", number)
+            }
+            "pause" -> {
+                authority.pauseGame(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "pause")
+            }
+            "resume" -> {
+                authority.resumeGame(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "resume")
+            }
+            "mark" -> {
+                authority.markNumber(roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                    body.optInt("number", -1), body.optBoolean("marked", true))
+                bridge.publishCurrentState(roomCode, "mark")
+            }
             "close" -> {
                 authority.closeSession(roomCode, body.optString("hostToken", ""))
+                bridge.unregisterSession(roomCode)
                 if (HostStatus.activeRoomCode.get() == roomCode) {
                     val channel = HostStatus.activeChannel.get()
                     if (channel.isNotBlank()) relay.unsubscribe(channel)
