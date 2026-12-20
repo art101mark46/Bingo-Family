@@ -39,7 +39,12 @@ class BingoSessionAuthorityTest {
         authority.startGame(host.roomCode, host.hostToken)
 
         assertEquals(GamePhase.PLAYING, authority.snapshot(host.roomCode).phase)
-        val called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        val hostTicketNumbers = authority.snapshot(host.roomCode, host.playerId).yourTicket!!
+            .rows.flatten().filterNotNull().toSet()
+        var called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        while (called !in hostTicketNumbers) {
+            called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        }
         assertTrue(called in 1..90)
         authority.markNumber(host.roomCode, host.playerId, host.playerToken, called, true)
     }
