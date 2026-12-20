@@ -229,10 +229,13 @@ class BingoHearthBridge(
             .put("highlightCalledNumbers", snapshot.highlightCalledNumbers)
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
+            .put("winningStage", snapshot.winningStage.name)
+            .put("rematchVotes", JSONObject(snapshot.rematchVotes))
             .put("pendingClaim", snapshot.pendingClaim?.let { claim ->
                 JSONObject().put("playerId", claim.playerId)
                     .put("winType", claim.winType.name)
                     .put("ticketId", claim.ticketId ?: JSONObject.NULL)
+                    .put("rowIndices", JSONArray(claim.rowIndices))
             } ?: JSONObject.NULL)
         val event = JSONObject()
             .put("kind", "event")
