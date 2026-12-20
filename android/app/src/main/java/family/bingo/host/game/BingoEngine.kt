@@ -1,6 +1,6 @@
 package family.bingo.host.game
 
-import java.security.SecureRandom
+import kotlin.random.Random
 import java.util.UUID
 
 /**
@@ -9,7 +9,7 @@ import java.util.UUID
  * This deliberately has no Android dependencies so it can be exercised in local JVM tests.
  * Keep behaviour aligned with packages/bingo-engine/src in the TypeScript workspace.
  */
-class BingoEngine(private val random: SecureRandom = SecureRandom()) {
+class BingoEngine(private val random: Random = Random.Default) {
     fun createGame(allowMultipleWinners: Boolean = true) =
         GameState(allowMultipleWinners = allowMultipleWinners)
 
