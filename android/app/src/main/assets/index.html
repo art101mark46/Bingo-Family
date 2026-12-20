@@ -36,7 +36,7 @@ content.innerHTML='<section class="panel"><div class="muted">ROOM CODE</div><div
 $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(invite);say("Invite link copied")}catch{say(invite)}};
 $("#refresh").onclick=()=>hostRefresh(host);$("#start").onclick=async()=>{try{await call("/api/rooms/"+room+"/start",{hostToken:host.hostToken});await hostRefresh(host)}catch(e){say(e.message,true)}};
 $("#draw")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/draw",{hostToken:host.hostToken});await hostRefresh(host)}catch(e){say(e.message,true)}});
-$("#auto")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/auto-call-start",{hostToken,intervalMs:5000});say("Automatic caller started");}catch(e){say(e.message,true)}});
+$("#auto")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/auto-call-start",{hostToken:host.hostToken,intervalMs:5000});say("Automatic caller started");}catch(e){say(e.message,true)}});
 $("#stopAuto")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/auto-call-stop",{hostToken:host.hostToken});say("Automatic caller stopped")}catch(e){say(e.message,true)}});
 $("#pause")?.addEventListener("click",async()=>{try{await call("/api/rooms/"+room+"/"+(snap.phase==="PAUSED"?"resume":"pause"),{hostToken:host.hostToken});await hostRefresh(host)}catch(e){say(e.message,true)}});
 $("#close").onclick=async()=>{if(!confirm("Close this Bingo room?"))return;try{await call("/api/rooms/"+room+"/close",{hostToken:host.hostToken});history.replaceState(null,"","/host");room="";hostHome()}catch(e){say(e.message,true)}};
