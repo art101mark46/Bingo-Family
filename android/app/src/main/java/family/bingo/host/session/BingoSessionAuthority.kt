@@ -231,7 +231,8 @@ class BingoSessionAuthority(
 
     @Synchronized
     fun submitClaim(
-        roomCode: String, playerId: String, playerToken: String, winType: WinType, ticketId: String? = null,
+        roomCode: String, playerId: String, playerToken: String, winType: WinType,
+        ticketId: String? = null, rowIndices: List<Int> = emptyList(),
     ) {
         val session = session(roomCode)
         authenticatePlayer(session, playerId, playerToken)
