@@ -272,6 +272,17 @@ class LocalBingoApiServer(
                     body.optInt("number", -1), body.optBoolean("marked", true), body.optString("ticketId").takeIf { it.isNotBlank() })
                 bridge.publishCurrentState(roomCode, "mark")
             }
+            "rematch-vote" -> {
+                authority.voteRematch(
+                    roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                    body.optBoolean("continuePlaying", false),
+                )
+                bridge.publishCurrentState(roomCode, "rematch-vote")
+            }
+            "rematch-start" -> {
+                authority.startRematch(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "rematch-start")
+            }
             "claim" -> {
                 val winType = runCatching { family.bingo.host.game.WinType.valueOf(body.optString("winType").uppercase()) }
                     .getOrElse { throw IllegalArgumentException("Choose Line, Two Lines or Full House.") }
@@ -358,6 +369,7 @@ class LocalBingoApiServer(
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
             .put("winningStage", snapshot.winningStage.name)
+            .put("rematchVotes", JSONObject(snapshot.rematchVotes))
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->
             val rows = JSONArray()
