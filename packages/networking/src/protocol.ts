@@ -1,7 +1,18 @@
 import type { GameState, WinType } from "@bingo/bingo-engine";
 
-/** Increment when wire-level message shapes change incompatibly. */
+/** Increment when the typed Bingo Family command/event payloads change incompatibly. */
 export const NETWORK_PROTOCOL_VERSION = 1 as const;
+export const GAME_ID = "bingo-family" as const;
+export const GAME_ENVELOPE_VERSION = 1 as const;
+
+export interface GameEnvelope<TPayload = unknown> {
+  readonly kind: "command" | "event" | "snapshot-request" | "snapshot";
+  readonly version: typeof GAME_ENVELOPE_VERSION;
+  readonly gameId: typeof GAME_ID;
+  readonly sessionId: string;
+  readonly eventId: string;
+  readonly payload: TPayload;
+}
 
 export interface SessionPlayer {
   readonly id: string;
@@ -55,12 +66,39 @@ export interface EventEnvelope<TEvent extends ServerEvent = ServerEvent> {
   readonly event: TEvent;
 }
 
-/** Validate the common envelope before attempting to process a wire message. */
-export function isProtocolEnvelope(value: unknown): value is {
-  readonly protocolVersion: number;
-} {
+/** Validate the common domain envelope before attempting to process a wire message. */
+export function isProtocolEnvelope(value: unknown): value is { readonly protocolVersion: number } {
   return typeof value === "object"
     && value !== null
     && "protocolVersion" in value
     && typeof value.protocolVersion === "number";
+}
+
+export function isGameEnvelope(value: unknown): value is GameEnvelope {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (item.kind === "command" || item.kind === "event" || item.kind === "snapshot-request" || item.kind === "snapshot")
+    && item.version === GAME_ENVELOPE_VERSION
+    && item.gameId === GAME_ID
+    && typeof item.sessionId === "string"
+    && typeof item.eventId === "string"
+    && item.eventId.length > 0
+    && "payload" in item;
+}
+
+/** Tracks host-assigned event sequence numbers and detects missed events. */
+export class EventSequenceTracker {
+  private current = 0;
+  get lastSequence(): number { return this.current; }
+  reset(sequence: number): void {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error("Invalid snapshot sequence.");
+    this.current = sequence;
+  }
+  accept(sequence: number): "next" | "duplicate" | "gap" {
+    if (!Number.isSafeInteger(sequence) || sequence < 1) return "gap";
+    if (sequence <= this.current) return "duplicate";
+    if (sequence !== this.current + 1) return "gap";
+    this.current = sequence;
+    return "next";
+  }
 }

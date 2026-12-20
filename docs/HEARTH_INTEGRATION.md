@@ -1,6 +1,6 @@
 # Hearth integration contract
 
-**Status:** Bingo Family application-side integration contract, aligned with Hearth's v1 integration guidance at Hearth commit `3fc04fd91f71e74fa990ced99780b236b750e3e3`.
+**Status:** Bingo Family application-side integration contract, aligned with Hearth v1 guidance and SDK source at Hearth main commit `9f745b04822d9322e7a390b896eda4e8837a1f6b`.
 **Scope:** Bingo Family's use of Hearth as a LAN message relay. This document does not change Hearth's wire protocol or define Hearth-owned APIs.
 **Ownership:** Bingo Family owns this document, its adapter and game-host runtime. Hearth-owned changes must be agreed with and implemented by the Hearth maintainer.
 
@@ -113,7 +113,7 @@ Hearth v1 provides FIFO processing/writes per connection and opaque monotonicall
 - Use Bingo Family's reconnect credential to resume a player identity. A Hearth UUID is not proof of entitlement to rejoin.
 - If the host process is gone, the session ends in the initial implementation. Host migration and durable host restart recovery are out of scope.
 
-**Readiness caveat:** Hearth's documentation confirms automatic subscription restoration but does not yet specify precisely whether the SDK emits `reconnected` only after all subscription restoration has completed. The adapter must not assume this timing until the Hearth maintainer confirms it or an explicit readiness signal is documented and tested. This remains an integration question, not a request to guess at SDK behaviour.
+**Verified readiness behaviour:** In `@hearth/client` 0.1.0 at Hearth commit `9f745b04822d9322e7a390b896eda4e8837a1f6b`, `onWelcome()` starts asynchronous subscription restoration via `syncSubscriptions()` and then immediately emits `reconnected`. Therefore `reconnected` does **not** mean the channel subscription has been acknowledged. Bingo Family's adapter calls and awaits `subscribe(channel)` in its `reconnected` handler; the SDK's remembered subscription waiter resolves when the server acknowledges the subscription. This behaviour is source-verified and covered by an adapter unit test; live Node/Android interoperability remains to be tested.
 
 ## 8. Presence and lifecycle
 
@@ -141,7 +141,7 @@ Internet multiplayer is a separate future transport/security design. It requires
 | WebSocket pub/sub | Channels, JSON messages, publish/subscribe | Session command/event transport | Compatible via application envelope |
 | Channel model | Named channels; no managed rooms | One channel per session for MVP | Bingo Family owns room semantics |
 | Presence | Device UUID per channel; grace period | Player connected state | Advisory only; app maps identity |
-| Reconnect | SDK reconnects and restores subscriptions | Snapshot after reconnect | Compatible; exact readiness timing remains to confirm |
+| Reconnect | SDK reconnects and restores subscriptions; `reconnected` precedes the subscription ack | Await `subscribe(channel)`, then request snapshot | Adapter explicitly waits for subscription acknowledgement |
 | Ordering | FIFO per connection; opaque timetokens | Authoritative event sequence | Bingo host supplies sequence |
 | History/replay | Not implemented | Recover missed state | Snapshot required |
 | Per-player auth/roles | Shared server passcode only | Player and host authorization | Bingo Family implements |
@@ -155,7 +155,7 @@ Internet multiplayer is a separate future transport/security design. It requires
 2. Join a session channel and receive a message published by another client.
 3. Ignore envelopes with the wrong `gameId`, application `version` or `sessionId`.
 4. Reject malformed payloads and unknown message kinds safely.
-5. Verify reconnect, subscription restoration and snapshot recovery; do not assume readiness ordering until verified.
+5. Verify reconnect, subscription restoration and snapshot recovery; `reconnected` must not be treated as ready until `subscribe(channel)` resolves.
 6. Deliver a duplicate command and verify the host applies it once.
 7. Simulate an event sequence gap and verify the client requests a snapshot.
 8. Verify a client cannot issue host-only commands by changing its UI or spoofing `playerId`.
@@ -165,10 +165,9 @@ Internet multiplayer is a separate future transport/security design. It requires
 
 ## 12. Open coordination items
 
-1. Confirm the intended distribution path and release/tag policy for `@hearth/client` and `@hearth/protocol`.
+1. Confirm the intended distribution path and release/tag policy for `@hearth/client` and `@hearth/protocol`; no published npm release or supported Git dependency install route has been verified.
 2. Confirm whether the TypeScript SDK public API and event shapes are considered stable for external integrations at this milestone.
-3. Confirm the SDK's exact `reconnected` timing relative to automatic subscription restoration, or document a readiness signal consumers can await.
-4. Confirm the supported-version/compatibility policy for Hearth wire protocol v1 and Android/Node implementations.
-5. Confirm any additional deployment guidance for the trusted-LAN security boundary.
+3. Confirm the supported-version/compatibility policy for Hearth wire protocol v1 and Android/Node implementations.
+4. Confirm any additional deployment guidance for the trusted-LAN security boundary.
 
-No Hearth source changes are requested by this Bingo Family documentation update. Resolve the open items with the Hearth maintainer before treating this as a jointly approved, implementation-ready contract.
+The reconnect timing above is now source-verified. No Hearth source changes are required from Bingo Family.

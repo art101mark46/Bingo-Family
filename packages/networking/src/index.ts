@@ -25,4 +25,5 @@ export interface NetworkingProvider {
   leaveRoom(): Promise<void>;
 }
 
-export * from "./protocol";
+export * from "./protocol.js";
+export * from "./hearth.js";
