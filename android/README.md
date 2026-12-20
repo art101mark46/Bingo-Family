@@ -39,7 +39,7 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 ## What is not implemented yet
 
 - Phone-friendly room creation/join UI, QR code, or served web client.
-- Snapshot request/replay and recovery of missed events after reconnect. Reconnect restores the Hearth subscription, but Hearth does not replay old application events.
+- Client-side sequence tracking and automatic gap detection/recovery are not yet implemented. The authenticated snapshot endpoint now returns `eventSequence`, captured atomically against the host event queue, as the resume point after reconnect.
 - Persistence if Android kills the service/process.
 - Automatic number caller.
 - Physical-device interoperability testing.
@@ -85,7 +85,7 @@ curl -X POST http://<host-ip>:8091/api/rooms/<room-code>/join \
 
 The join response contains a player ID and player token. The player then uses `POST /api/rooms/<room-code>/ready` with `playerId`, `playerToken` and `ready`. The host uses `POST /start`, `/draw`, `/pause`, `/resume` or `/close` under the same room path with `hostToken`. Players use `POST /mark` with their player credentials, number and `marked`.
 
-Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket.
+Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket and marks. Every snapshot includes `eventSequence`, the last host event represented by that snapshot. After reconnect, a client should replace its local state from the authenticated snapshot, set its last-applied sequence to `eventSequence`, then accept only subsequent events. If an incoming event sequence skips a number, it should fetch a fresh snapshot.
 
 All request bodies are JSON and are limited to 16 KB. The admission endpoint requires a valid player token before binding a player to a Hearth device UUID. Treat the HTTP API as trusted-LAN-only; it is plain HTTP.
 
