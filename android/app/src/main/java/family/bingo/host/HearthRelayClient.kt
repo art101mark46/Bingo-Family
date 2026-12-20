@@ -115,7 +115,10 @@ class HearthRelayClient(
                     CompletableFuture.allOf(*restores.toTypedArray()).whenComplete { _, error ->
                         if (socket !== webSocket || !connected) return@whenComplete
                         if (error == null) onState("connected", null)
-                        else onState("reconnecting", error.message ?: "Could not restore Hearth subscriptions")
+                        else {
+                            onState("reconnecting", error.message ?: "Could not restore Hearth subscriptions")
+                            webSocket.close(1011, "subscription restoration failed")
+                        }
                     }
                 }
             }
