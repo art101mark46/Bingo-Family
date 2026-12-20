@@ -201,10 +201,9 @@ class BingoEngine(private val random: Random = Random.Default) {
     ): GameState {
         check(state.phase == GamePhase.PLAYING) { "Claims can only be submitted during play." }
         val validation = validateClaim(state, playerId, winType, ticketId, rowIndices)
-        check(validation.valid) { validation.reason ?: "Invalid claim." }
         return state.copy(
             phase = GamePhase.CLAIM_PENDING,
-            pendingClaim = PendingClaim(playerId, winType, submittedAt, validation.ticketId, rowIndices),
+            pendingClaim = PendingClaim(playerId, winType, submittedAt, ticketId, rowIndices, validation.valid, validation.reason),
         )
     }
 
@@ -214,6 +213,7 @@ class BingoEngine(private val random: Random = Random.Default) {
         }
         if (!accepted) return state.copy(phase = GamePhase.PLAYING, pendingClaim = null)
         val claim = state.pendingClaim
+        if (accepted) check(claim.valid) { claim.validationMessage ?: "This claim has not been verified." }
         val winner = claim.playerId
         val winners = if (winner in state.winnerIds) state.winnerIds else state.winnerIds + winner
         val nextStage = when (state.winningStage) {
