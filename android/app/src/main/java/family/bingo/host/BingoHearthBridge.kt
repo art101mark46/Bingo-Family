@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Application-level Bingo protocol over Hearth's transport.
@@ -132,6 +133,33 @@ class BingoHearthBridge(
             }
             publishPublicState(room, action, commandId)
         }
+    }
+
+    data class SequencedSnapshot(
+        val sequence: Long,
+        val snapshot: family.bingo.host.session.PlayerSessionSnapshot,
+    )
+
+    /** Waits for queued room work, then captures state and sequence under the room lock. */
+    fun snapshotAtCurrentSequence(
+        roomCode: String,
+        snapshotFactory: () -> family.bingo.host.session.PlayerSessionSnapshot,
+    ): SequencedSnapshot {
+        val channel = roomByCode[roomCode] ?: throw IllegalArgumentException("Session not registered.")
+        val barrier = CompletableFuture<SequencedSnapshot>()
+        worker.execute {
+            val room = rooms[channel]
+            if (room == null) {
+                barrier.completeExceptionally(IllegalArgumentException("Session not registered."))
+            } else {
+                try {
+                    synchronized(room) { barrier.complete(SequencedSnapshot(room.sequence, snapshotFactory())) }
+                } catch (error: Exception) {
+                    barrier.completeExceptionally(error)
+                }
+            }
+        }
+        return barrier.get(5, TimeUnit.SECONDS)
     }
 
     fun publishCurrentState(roomCode: String, action: String, commandId: String = UUID.randomUUID().toString()) {
