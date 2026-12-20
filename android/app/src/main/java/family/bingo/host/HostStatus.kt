@@ -10,4 +10,5 @@ object HostStatus {
     val relayUrl = AtomicReference("")
     val lastError = AtomicReference<String?>(null)
     val deviceId = AtomicReference("")
+    val activeRoomCode = AtomicReference("")
 }

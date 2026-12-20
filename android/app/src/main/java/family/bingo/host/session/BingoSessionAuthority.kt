@@ -42,6 +42,7 @@ data class PlayerSessionSnapshot(
     val players: List<SessionPlayer>,
     val yourPlayerId: String?,
     val yourTicket: BingoTicket?,
+    val yourMarkedNumbers: Set<Int>,
     val calledNumbers: List<Int>,
     val remainingCount: Int,
     val winnerIds: List<String>,
@@ -192,12 +193,31 @@ class BingoSessionAuthority(
         session.game = engine.markNumber(session.game, playerId, number, marked)
     }
 
+    /** Unauthenticated snapshot retained for in-module tests only. Network callers must use an authenticated method. */
     @Synchronized
-    fun snapshot(roomCode: String, viewerPlayerId: String? = null): PlayerSessionSnapshot {
+    internal fun snapshot(roomCode: String, viewerPlayerId: String? = null): PlayerSessionSnapshot {
         val session = session(roomCode)
         val viewer = viewerPlayerId?.let { session.players[it] }
         if (viewerPlayerId != null) require(viewer != null) { "Player not found." }
-        val ticket = viewerPlayerId?.let { id -> session.game.players.firstOrNull { it.id == id }?.ticket }
+        return buildSnapshot(session, viewer)
+    }
+
+    @Synchronized
+    fun hostSnapshot(roomCode: String, hostToken: String): PlayerSessionSnapshot {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        return buildSnapshot(session, null)
+    }
+
+    @Synchronized
+    fun playerSnapshot(roomCode: String, playerId: String, playerToken: String): PlayerSessionSnapshot {
+        val session = session(roomCode)
+        val player = authenticatePlayer(session, playerId, playerToken)
+        return buildSnapshot(session, player)
+    }
+
+    private fun buildSnapshot(session: Session, viewer: PlayerRecord?): PlayerSessionSnapshot {
+        val ticket = viewer?.let { player -> session.game.players.firstOrNull { it.id == player.id }?.ticket }
         return PlayerSessionSnapshot(
             roomCode = session.roomCode,
             sessionId = session.sessionId,
@@ -206,6 +226,7 @@ class BingoSessionAuthority(
             players = session.players.values.map { SessionPlayer(it.id, it.name, it.ready, it.connected) },
             yourPlayerId = viewer?.id,
             yourTicket = ticket,
+            yourMarkedNumbers = viewer?.let { player -> session.game.players.firstOrNull { it.id == player.id }?.markedNumbers } ?: emptySet(),
             calledNumbers = session.game.calledNumbers.toList(),
             remainingCount = session.game.remainingNumbers.size,
             winnerIds = session.game.winnerIds.toList(),
