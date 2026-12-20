@@ -1,5 +1,5 @@
 import {
-  addPlayer, createGame, drawNumber, generateTicket, pauseGame, resolveClaim,
+  addPlayer, createGame, drawNumber as drawGameNumber, generateTicket, markNumber, pauseGame, resolveClaim,
   resumeGame, setReady, startGame, submitClaim,
 } from "@bingo/bingo-engine";
 import type { GameState } from "@bingo/bingo-engine";
@@ -183,6 +183,25 @@ export class BingoSessionAuthority {
     this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
   }
 
+  drawNextNumber(roomCode: string, playerId: string, token: string): number {
+    const session = this.requireSession(roomCode);
+    const player = this.authenticatePlayer(session, playerId, token);
+    if (player.id !== session.hostPlayerId) throw new Error("Only the host can call numbers.");
+    session.game = drawGameNumber(session.game);
+    const number = session.game.calledNumbers[session.game.calledNumbers.length - 1]!;
+    this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
+    return number;
+  }
+
+  markPlayerNumber(roomCode: string, playerId: string, token: string, number: number, marked: boolean): void {
+    const session = this.requireSession(roomCode);
+    this.authenticatePlayer(session, playerId, token);
+    const next = markNumber(session.game, playerId, number, marked);
+    if (next === session.game) return;
+    session.game = next;
+    this.broadcast(session, [this.emit(session, { type: "game.updated", game: session.game })]);
+  }
+
   private authenticatePlayer(session: SessionRecord, playerId: string, token: string): PlayerRecord {
     const player = session.players.get(playerId);
     if (!player || session.tokens.get(playerId) !== token) throw new Error("Invalid player credentials.");
@@ -209,12 +228,12 @@ export class BingoSessionAuthority {
         return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.pause-game": session.game = pauseGame(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.resume-game": session.game = resumeGame(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
-      case "host.draw-number": session.game = drawNumber(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
+      case "host.draw-number": session.game = drawGameNumber(session.game); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "player.submit-claim": session.game = submitClaim(session.game, player.id, command.winType); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "host.resolve-claim": session.game = resolveClaim(session.game, command.accepted); return [this.emit(session, { type: "game.updated", game: session.game })];
       case "player.mark-number":
-        if (!Number.isInteger(command.number) || command.number < 1 || command.number > 90) throw new Error("Bingo numbers must be between 1 and 90.");
-        return [];
+        session.game = markNumber(session.game, player.id, command.number, command.marked);
+        return [this.emit(session, { type: "game.updated", game: session.game })];
       default: throw new Error("Unsupported command.");
     }
   }
@@ -230,12 +249,16 @@ export class BingoSessionAuthority {
   private broadcast(session: SessionRecord, events: readonly GameEnvelope<EventEnvelope>[]): void {
     for (const event of events) void Promise.resolve(this.publish(session.channel, event)).catch(() => undefined);
   }
-  private snapshot(session: SessionRecord): SessionSnapshot {
+  private snapshot(session: SessionRecord, viewerId?: string): SessionSnapshot {
+    const gamePlayers = session.game.players.map((player) => ({
+      id: player.id, name: player.name, connected: player.connected,
+      ...(player.id === viewerId ? { ticket: player.ticket, markedNumbers: player.markedNumbers ?? [] } : {}),
+    }));
     return {
       protocolVersion: NETWORK_PROTOCOL_VERSION, roomCode: session.roomCode,
       hostPlayerId: session.hostPlayerId,
       players: [...session.players.values()].map((player) => this.publicPlayer(player)),
-      game: session.game, eventSequence: session.sequence,
+      game: { ...session.game, players: gamePlayers }, eventSequence: session.sequence,
     };
   }
   private publicPlayer(player: PlayerRecord): SessionPlayer {
