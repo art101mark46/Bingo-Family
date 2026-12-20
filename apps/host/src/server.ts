@@ -20,7 +20,7 @@ export function createBingoHostHttpServer(runtime:BingoHostRuntime,options:HostH
   if(req.method==="OPTIONS"){res.writeHead(204,{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"600"});res.end();return;}
   let url:URL;try{url=new URL(req.url??"/","http://localhost");}catch{send(res,400,{error:"Invalid URL."});return;}
   if(req.method==="GET"&&url.pathname==="/health"){send(res,200,{ok:true,service:"bingo-family-host"});return;}
-  const route=url.pathname.match(/^\/api\/rooms\/([0-9]{6})(?:\/(join|admit|snapshot|close))?$/);
+  const route=url.pathname.match(/^\/api\/rooms\/([0-9]{6})(?:\/(join|admit|snapshot|close|ready|start))?$/);
   const ip=req.socket.remoteAddress??"unknown";
   const limited=()=>{const now=Date.now(),recent=(attempts.get(ip)??[]).filter(t=>now-t<windowMs);if(recent.length>=limit){attempts.set(ip,recent);return true;}recent.push(now);attempts.set(ip,recent);return false;};
   const requireHostKey=()=>{if(equalSecret(bearer(req),options.hostKey))return true;send(res,401,{error:"Host authorization required."});return false;};
@@ -28,8 +28,9 @@ export function createBingoHostHttpServer(runtime:BingoHostRuntime,options:HostH
    if(req.method==="POST"&&url.pathname==="/api/rooms"){if(!requireHostKey())return;const body=await readBody(req),credentials=await runtime.createRoom(textField(body,"hostName",24));send(res,201,{credentials});return;}
    if(!route){send(res,404,{error:"Not found."});return;}
    const code=route[1]!,action=route[2];
-   if(req.method==="GET"&&action==="snapshot"){send(res,200,{snapshot:runtime.getSnapshot(code)});return;}
+   if(req.method==="GET"&&action==="snapshot"){const playerId=textField({"playerId":req.headers["x-player-id"]},"playerId",64);send(res,200,{snapshot:runtime.getSnapshotForPlayer(code,playerId,bearer(req))});return;}
    if(req.method==="POST"&&action==="join"){if(limited()){send(res,429,{error:"Too many attempts. Please wait and try again."});return;}const body=await readBody(req),credentials=runtime.joinRoom(code,textField(body,"playerName",24));send(res,201,{credentials});return;}
+   if(req.method==="POST"&&(action==="ready"||action==="start")){if(limited()){send(res,429,{error:"Too many attempts. Please wait and try again."});return;}const body=await readBody(req),playerId=textField(body,"playerId",64),playerToken=textField(body,"playerToken",128);if(action==="ready"){if(typeof body.ready!=="boolean")throw new Error("Invalid ready state.");runtime.setPlayerReady(code,playerId,playerToken,body.ready);}else runtime.startRoom(code,playerId,playerToken);send(res,200,{ok:true,snapshot:runtime.getSnapshotForPlayer(code,playerId,playerToken)});return;}
    if(req.method==="POST"&&action==="admit"){if(limited()){send(res,429,{error:"Too many attempts. Please wait and try again."});return;}const body=await readBody(req);runtime.authenticateDevice(code,textField(body,"playerId",64),textField(body,"playerToken",128),textField(body,"deviceId",64));send(res,200,{admitted:true,snapshot:runtime.getSnapshot(code)});return;}
    if(req.method==="POST"&&action==="close"){if(!requireHostKey())return;await runtime.closeRoom(code);send(res,200,{closed:true});return;}
    send(res,404,{error:"Not found."});
