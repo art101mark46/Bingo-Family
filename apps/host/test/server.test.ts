@@ -1,0 +1,28 @@
+import { afterEach,describe,expect,it } from "vitest";
+import type { HearthClientLike,HearthListener } from "@bingo/networking";
+import { BingoHostRuntime } from "@bingo/host-runtime";
+import { createBingoHostHttpServer } from "../src/server.js";
+import type { Server } from "node:http";
+class FakeClient implements HearthClientLike {
+ readonly uuid=crypto.randomUUID();connected=false;private listeners:HearthListener[]=[];
+ async connect(){this.connected=true;}async subscribe(){}async unsubscribe(){}
+ async publish({channel}:{channel:string;message:unknown}){return{channel,timetoken:"1"};}
+ addListener(l:HearthListener){this.listeners.push(l);return{remove:()=>{this.listeners=this.listeners.filter(x=>x!==l);}};}
+ disconnect(){this.connected=false;}
+}
+describe("LAN host HTTP API",()=>{
+ let server:Server|undefined;afterEach(async()=>{if(server?.listening)await new Promise<void>(r=>server!.close(()=>r()));server=undefined;});
+ async function start(){const runtime=new BingoHostRuntime(()=>new FakeClient());server=createBingoHostHttpServer(runtime,{hostKey:"test-host-key-that-is-long-enough-123"});await new Promise<void>(r=>server!.listen(0,"127.0.0.1",r));const a=server.address();if(!a||typeof a==="string")throw Error("No test address");return{runtime,base:`http://127.0.0.1:${a.port}`};}
+ it("protects room creation and admits a player with their token",async()=>{
+  const{runtime,base}=await start();
+  const denied=await fetch(`${base}/api/rooms`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostName:"Host"})});expect(denied.status).toBe(401);
+  const created=await fetch(`${base}/api/rooms`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-host-key-that-is-long-enough-123"},body:JSON.stringify({hostName:"Host"})});expect(created.status).toBe(201);
+  const{credentials:host}=await created.json() as {credentials:{roomCode:string;playerToken:string}};
+  const joined=await fetch(`${base}/api/rooms/${host.roomCode}/join`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({playerName:"Guest"})});expect(joined.status).toBe(201);
+  const{credentials:player}=await joined.json() as {credentials:{playerId:string;playerToken:string}};
+  const admitted=await fetch(`${base}/api/rooms/${host.roomCode}/admit`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({playerId:player.playerId,playerToken:player.playerToken,deviceId:"guest-device-1"})});expect(admitted.status).toBe(200);
+  const payload=await admitted.json() as {admitted:boolean;snapshot:{players:Array<{id:string;connected:boolean}>}};expect(payload.admitted).toBe(true);expect(payload.snapshot.players.find(p=>p.id===player.playerId)?.connected).toBe(true);
+  const snapshot=await fetch(`${base}/api/rooms/${host.roomCode}/snapshot`);expect(await snapshot.text()).not.toContain(host.playerToken);await runtime.shutdown();
+ });
+ it("returns 404 for malformed room paths",async()=>{const{base}=await start();const r=await fetch(`${base}/api/rooms/not-a-code/join`,{method:"POST"});expect(r.status).toBe(404);});
+});
