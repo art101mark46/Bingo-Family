@@ -37,7 +37,7 @@ describe("LAN host HTTP API",()=>{
   expect((await ready(guest.playerId,guest.playerToken)).status).toBe(200);
   const start=async(playerId:string,playerToken:string)=>fetch(`${base}/api/rooms/${host.roomCode}/start`,{method:"POST",headers,body:JSON.stringify({playerId,playerToken})});
   expect((await start(host.playerId,host.playerToken)).status).toBe(200);
-  expect((await start(guest.playerId,guest.playerToken)).status).toBe(404);
+  expect((await start(guest.playerId,guest.playerToken)).status).toBe(409);
   await runtime.shutdown();
  });
  it("returns 404 for malformed room paths",async()=>{const{base}=await start();const r=await fetch(`${base}/api/rooms/not-a-code/join`,{method:"POST"});expect(r.status).toBe(404);});
