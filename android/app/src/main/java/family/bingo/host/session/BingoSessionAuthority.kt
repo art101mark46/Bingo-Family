@@ -54,6 +54,7 @@ data class PlayerSessionSnapshot(
     val calledNumbersDisplay: String = "ROLLING",
     val allowMultipleWinners: Boolean = true,
     val pendingClaim: PendingClaim? = null,
+    val winningStage: WinType = WinType.LINE,
 )
 
 /**
@@ -232,7 +233,7 @@ class BingoSessionAuthority(
     ) {
         val session = session(roomCode)
         authenticatePlayer(session, playerId, playerToken)
-        session.game = engine.submitClaim(session.game, playerId, winType, System.currentTimeMillis(), ticketId)
+        session.game = engine.submitClaim(session.game, playerId, winType, System.currentTimeMillis(), ticketId, rowIndices)
     }
 
     @Synchronized
@@ -289,6 +290,7 @@ class BingoSessionAuthority(
             calledNumbersDisplay = session.calledNumbersDisplay,
             allowMultipleWinners = session.game.allowMultipleWinners,
             pendingClaim = session.game.pendingClaim,
+            winningStage = session.game.winningStage,
         )
     }
 
