@@ -1,0 +1,180 @@
+package family.bingo.host.game
+
+import java.security.SecureRandom
+import java.util.UUID
+
+/**
+ * Native Kotlin implementation of the Bingo Family 90-ball domain rules.
+ *
+ * This deliberately has no Android dependencies so it can be exercised in local JVM tests.
+ * Keep behaviour aligned with packages/bingo-engine/src in the TypeScript workspace.
+ */
+class BingoEngine(private val random: SecureRandom = SecureRandom()) {
+    fun createGame(allowMultipleWinners: Boolean = true) =
+        GameState(allowMultipleWinners = allowMultipleWinners)
+
+    fun generateTicket(id: String = UUID.randomUUID().toString()): BingoTicket {
+        val doubledColumns = (0..8).shuffled(random).take(6).toSet()
+        val counts = (0..8).map { if (it in doubledColumns) 2 else 1 }
+        val rowCounts = IntArray(3)
+        val columnRows = Array(9) { mutableListOf<Int>() }
+
+        fun assign(column: Int): Boolean {
+            if (column == 9) return rowCounts.all { it == 5 }
+            val needed = counts[column]
+            val candidates = (0..2).shuffled(random)
+            fun choose(start: Int, selected: List<Int>): Boolean {
+                if (selected.size == needed) {
+                    selected.forEach { row ->
+                        rowCounts[row]++
+                        columnRows[column].add(row)
+                    }
+                    if (assign(column + 1)) return true
+                    selected.forEach { row ->
+                        rowCounts[row]--
+                        columnRows[column].removeAt(columnRows[column].lastIndex)
+                    }
+                    return false
+                }
+                for (index in start until candidates.size) {
+                    val row = candidates[index]
+                    if (rowCounts[row] < 5 && choose(index + 1, selected + row)) return true
+                }
+                return false
+            }
+            return choose(0, emptyList())
+        }
+
+        check(assign(0)) { "Unable to construct a valid 90-ball ticket." }
+        val rows = MutableList(3) { MutableList<Int?>(9) { null } }
+        for (column in 0..8) {
+            val first = if (column == 0) 1 else column * 10
+            val last = if (column == 8) 90 else column * 10 + 9
+            val values = (first..last).shuffled(random).take(columnRows[column].size).sorted()
+            columnRows[column].sorted().forEachIndexed { index, row ->
+                rows[row][column] = values[index]
+            }
+        }
+        return BingoTicket(id, rows).also { require(isValidTicket(it)) }
+    }
+
+    fun isValidTicket(ticket: BingoTicket): Boolean {
+        if (ticket.id.isBlank() || ticket.rows.size != 3 || ticket.rows.any { it.size != 9 }) return false
+        if (ticket.rows.any { row -> row.count { it != null } != 5 }) return false
+        val numbers = ticket.rows.flatten().filterNotNull()
+        if (numbers.size != 15 || numbers.toSet().size != 15 || numbers.any { it !in 1..90 }) return false
+        for (column in 0..8) {
+            val values = ticket.rows.mapNotNull { it[column] }
+            if (values.isEmpty() || values.size > 2) return false
+            if (values != values.sorted()) return false
+            if (values.any { columnForNumber(it) != column }) return false
+        }
+        return true
+    }
+
+    fun columnForNumber(number: Int): Int {
+        require(number in 1..90) { "Bingo numbers must be integers from 1 to 90." }
+        return minOf(8, (number - 1) / 10)
+    }
+
+    fun addPlayer(state: GameState, player: BingoPlayer): GameState {
+        check(state.phase == GamePhase.LOBBY) { "Players can only join in the lobby." }
+        require(state.players.none { it.id == player.id }) { "That player is already in this game." }
+        require(isValidTicket(player.ticket)) { "Player ticket is invalid." }
+        return state.copy(players = state.players + player.copy(markedNumbers = emptySet()))
+    }
+
+    fun setReady(state: GameState): GameState {
+        check(state.phase == GamePhase.LOBBY || state.phase == GamePhase.READY) {
+            "The game cannot be made ready in its current phase."
+        }
+        check(state.players.isNotEmpty()) { "At least one player is required." }
+        return state.copy(phase = GamePhase.READY)
+    }
+
+    fun startGame(state: GameState): GameState {
+        check(state.phase == GamePhase.READY) { "The game is not ready to start." }
+        return state.copy(phase = GamePhase.PLAYING)
+    }
+
+    fun drawNumber(state: GameState, number: Int? = null): GameState {
+        check(state.phase == GamePhase.PLAYING) { "Numbers can only be called during play." }
+        check(state.remainingNumbers.isNotEmpty()) { "All numbers have been called." }
+        val selected = number ?: state.remainingNumbers[random.nextInt(state.remainingNumbers.size)]
+        require(selected in state.remainingNumbers) { "That number is invalid or has already been called." }
+        return state.copy(
+            calledNumbers = state.calledNumbers + selected,
+            remainingNumbers = state.remainingNumbers - selected,
+        )
+    }
+
+    fun markNumber(state: GameState, playerId: String, number: Int, marked: Boolean): GameState {
+        check(state.phase == GamePhase.PLAYING) { "Tickets can only be marked during play." }
+        require(number in 1..90) { "Bingo numbers must be integers from 1 to 90." }
+        val player = state.players.find { it.id == playerId } ?: error("Player not found.")
+        require(player.ticket.rows.any { number in it }) { "That number is not on your ticket." }
+        require(!marked || number in state.calledNumbers) { "You can only mark a number after it has been called." }
+        val nextMarks = if (marked) player.markedNumbers + number else player.markedNumbers - number
+        if (nextMarks == player.markedNumbers) return state
+        return state.copy(players = state.players.map {
+            if (it.id == playerId) it.copy(markedNumbers = nextMarks) else it
+        })
+    }
+
+    fun pauseGame(state: GameState): GameState {
+        check(state.phase == GamePhase.PLAYING) { "Only a running game can be paused." }
+        return state.copy(phase = GamePhase.PAUSED)
+    }
+
+    fun resumeGame(state: GameState): GameState {
+        check(state.phase == GamePhase.PAUSED) { "The game is not paused." }
+        return state.copy(phase = GamePhase.PLAYING)
+    }
+
+    fun getWinType(ticket: BingoTicket, calledNumbers: List<Int>): WinType? {
+        val called = calledNumbers.toSet()
+        val completedRows = ticket.rows.count { row -> row.all { it == null || it in called } }
+        val allNumbers = ticket.rows.flatten().filterNotNull()
+        return when {
+            allNumbers.all { it in called } -> WinType.FULL_HOUSE
+            completedRows >= 2 -> WinType.TWO_LINES
+            completedRows >= 1 -> WinType.LINE
+            else -> null
+        }
+    }
+
+    fun validateClaim(state: GameState, playerId: String, requested: WinType): ClaimValidation {
+        val player = state.players.find { it.id == playerId }
+            ?: return ClaimValidation(false, null, "Player not found.")
+        val actual = getWinType(player.ticket, state.calledNumbers)
+            ?: return ClaimValidation(false, null, "The ticket has not completed a winning pattern.")
+        if (actual.ordinal < requested.ordinal) {
+            return ClaimValidation(false, actual, "That winning pattern has not been completed.")
+        }
+        return ClaimValidation(true, actual)
+    }
+
+    fun submitClaim(state: GameState, playerId: String, winType: WinType, submittedAt: Long): GameState {
+        check(state.phase == GamePhase.PLAYING) { "Claims can only be submitted during play." }
+        val validation = validateClaim(state, playerId, winType)
+        check(validation.valid) { validation.reason ?: "Invalid claim." }
+        return state.copy(
+            phase = GamePhase.CLAIM_PENDING,
+            pendingClaim = PendingClaim(playerId, validation.winType!!, submittedAt),
+        )
+    }
+
+    fun resolveClaim(state: GameState, accepted: Boolean): GameState {
+        check(state.phase == GamePhase.CLAIM_PENDING && state.pendingClaim != null) {
+            "There is no claim awaiting a decision."
+        }
+        if (!accepted) return state.copy(phase = GamePhase.PLAYING, pendingClaim = null)
+        val winner = state.pendingClaim.playerId
+        val winners = if (winner in state.winnerIds) state.winnerIds else state.winnerIds + winner
+        return state.copy(
+            phase = if (state.allowMultipleWinners) GamePhase.PLAYING else GamePhase.COMPLETED,
+            pendingClaim = null,
+            winnerIds = winners,
+        )
+    }
+}
