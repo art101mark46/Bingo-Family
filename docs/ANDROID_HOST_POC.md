@@ -1,6 +1,6 @@
 # Android host proof of concept
 
-**Status:** Investigation plan; no Android host implementation is claimed by this document.
+**Status:** Active proof of concept; see implementation progress below. Acceptance criteria remain outstanding until verified on physical devices.
 
 ## Goal
 
@@ -44,6 +44,17 @@ Evaluate these approaches against the same acceptance tests:
 - **Embedded JavaScript engine with Kotlin platform services:** may reuse the TypeScript game engine/authority while Kotlin owns Android networking, service lifecycle and HTTP hosting. Verify compatibility of the existing TypeScript packages and Hearth SDK; do not assume the Node-oriented host service can run unchanged.
 
 Before implementation, inspect the actual Hearth Android public API and the dependencies used by BF's engine, authority, networking adapter and HTTP service. No unsupported Hearth API or unverified Android runtime should be assumed.
+
+## Implementation progress (December 2026)
+
+The following Android slices are now present on `main`:
+
+- A foreground service connects to an already-running Hearth Android relay using the v1 WebSocket hello/welcome handshake.
+- A native Kotlin 90-ball engine and unit tests provide the initial game-rules implementation.
+- A Kotlin `BingoSessionAuthority` implements host-only and host-and-player participation, room codes, player credentials, readiness, game controls and player-scoped tickets.
+- The Android foreground service now owns that authority and starts a trusted-LAN HTTP API on port 8091. The API supports room creation/join, readiness, start, draw, pause/resume, mark, close and authenticated snapshots.
+
+This remains a development integration slice. The API is direct HTTP over the LAN; it does not yet publish game messages through Hearth. There is no browser/phone join UI, QR code, automatic caller, reconnect recovery, persistence or multi-device physical test report yet. The service's in-memory rooms are lost if Android kills the service/process.
 
 ## Proof-of-concept acceptance criteria
 
