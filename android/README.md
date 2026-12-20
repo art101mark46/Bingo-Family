@@ -30,7 +30,7 @@ Content-Type: application/json
 {"playerId":"<player-id>","playerToken":"<player-token>","deviceId":"<hearth-device-uuid>"}
 ```
 
-The host device is bound automatically when the room is created. In host-and-player mode, that same device is bound separately to the host role and the host's player role. Commands identify the intended role; the bridge checks both the Hearth sender UUID and the matching BF credential binding.
+The host device is bound automatically when the room is created. In host-and-player mode, that same device is bound separately to the host role and the host's player role. Commands identify the intended role; the bridge checks the Hearth sender UUID and the matching BF credential binding. Every command also carries an `auth` HMAC-SHA256 signature derived from the role token; the bearer token itself is never sent on the shared channel. The signature is calculated over a compact JSON array in this exact order: `[sessionId,eventId,commandId,actorRole,playerId,action,readyOrNull,numberOrNull,markedOrNull]`. Use `null` for fields not used by that action.
 
 Command payloads use `commandId`, `actorRole`, `action`, and (for player actions) `playerId`. Supported actions are player `ready` and `mark`, and host `start`, `draw`, `pause`, and `resume`. Duplicate command IDs are ignored. Accepted commands produce monotonically sequenced public state events.
 
