@@ -9,6 +9,7 @@ The Android foreground service now owns the native Kotlin Bingo session authorit
 - Owns an in-memory `BingoSessionAuthority` for the lifetime of the service.
 - Exposes a LAN HTTP API on port 8091 for room creation, player admission, readiness, game start, manual/automatic number calling, marking, pause/resume, close and authenticated snapshots.
 - Returns host snapshots without a ticket, and player snapshots with only that player's private ticket.
+- Provides a bounded, sequenced public-event feed to browser clients; browsers apply only contiguous events and fall back to an authenticated snapshot if a sequence gap or expired cursor is detected.
 - Serves the embedded host dashboard at `/host` and the player join/game page at `/`.
 - Generates QR invitations on the Android host; the QR contains the LAN URL and room code, never the host token.
 - Supports browser-based joining, readiness, private ticket display, marking called numbers, manual/automatic calling, pause/resume and host-only or host-and-player modes.
@@ -41,7 +42,7 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 
 ## Current limitations
 
-- The browser client currently refreshes authenticated snapshots by polling; the sequenced event tracker is not yet wired into this browser client.
+- Browser clients currently poll the local event feed for incremental public updates; they fetch private authenticated snapshots on initial join, after their own ticket changes, and when event history has a gap. This is not a direct browser-to-Hearth WebSocket connection.
 - Host sessions remain in memory and are lost if Android kills the host service/process.
 - Physical Android-to-Android and Android-to-iOS device testing is still outstanding.
 
@@ -84,7 +85,7 @@ curl -X POST http://<host-ip>:8091/api/rooms/<room-code>/join \
 
 The join response contains a player ID and player token. The player then uses `POST /api/rooms/<room-code>/ready` with `playerId`, `playerToken` and `ready`. The host uses `POST /start`, `/draw`, `/pause`, `/resume` or `/close` under the same room path with `hostToken`. Players use `POST /mark` with their player credentials, number and `marked`. To start automatic calling, `POST /auto-call-start` with `hostToken` and optional `intervalMs` (1,000–60,000; default 5,000). Use `POST /auto-call-stop` with `hostToken` to stop it. Automatic calling runs inside the Android foreground host service, skips draws while paused or awaiting a claim, resumes after the host resumes play, and stops when the game is complete or no numbers remain.
 
-Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket and marks. Every snapshot includes `eventSequence`, the last host event represented by that snapshot. After reconnect, a client should replace its local state from the authenticated snapshot, set its last-applied sequence to `eventSequence`, then accept only subsequent events. If an incoming event sequence skips a number, it should fetch a fresh snapshot.
+Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket and marks. Every snapshot includes `eventSequence`, the last host event represented by that snapshot. The browser reads `GET /api/rooms/<room-code>/events?after=<eventSequence>` to receive later public events in order. It applies only the next contiguous sequence and keeps its private ticket/marks separate from public state. The host retains the most recent 256 public events in memory. If the cursor has expired or a sequence gap is detected, the browser replaces its local state from an authenticated snapshot and resumes from that snapshot's `eventSequence`. This incremental feed is local HTTP polling, not a direct browser-to-Hearth WebSocket connection.
 
 All request bodies are JSON and are limited to 16 KB. The admission endpoint requires a valid player token before binding a player to a Hearth device UUID. Treat the HTTP API as trusted-LAN-only; it is plain HTTP.
 

@@ -105,6 +105,34 @@ class BingoHearthBridgeTest {
         }
     }
 
+    @Test fun eventHistoryReturnsContiguousUpdatesAndRequestsSnapshotWhenCursorExpires() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val bridge = BingoHearthBridge(authority) { _, _ ->
+            CompletableFuture.completedFuture("history-test")
+        }
+        bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
+        try {
+            repeat(3) { bridge.publishCurrentState(host.roomCode, "test-$it") }
+            val recent = bridge.eventsAfter(host.roomCode, 1)
+            assertFalse(recent.getBoolean("resetRequired"))
+            assertEquals(3L, recent.getLong("latestSequence"))
+            val events = recent.getJSONArray("events")
+            assertEquals(2, events.length())
+            assertEquals(2L, events.getJSONObject(0).getJSONObject("payload").getLong("sequence"))
+            assertEquals(3L, events.getJSONObject(1).getJSONObject("payload").getLong("sequence"))
+
+            repeat(260) { bridge.publishCurrentState(host.roomCode, "overflow-$it") }
+            val expired = bridge.eventsAfter(host.roomCode, 1)
+            assertTrue("A cursor older than retained history must force snapshot recovery",
+                expired.getBoolean("resetRequired"))
+            assertEquals(263L, expired.getLong("latestSequence"))
+            assertEquals(0, expired.getJSONArray("events").length())
+        } finally {
+            bridge.close()
+        }
+    }
+
     private fun command(sessionId: String, id: String, role: String, playerId: String?, action: String): JSONObject {
         val payload = JSONObject().put("commandId", id).put("actorRole", role).put("action", action)
         playerId?.let { payload.put("playerId", it) }
