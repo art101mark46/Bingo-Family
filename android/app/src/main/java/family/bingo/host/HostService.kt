@@ -7,10 +7,12 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import family.bingo.host.session.BingoSessionAuthority
 
 class HostService : Service() {
     private var relay: HearthRelayClient? = null
-    private var health: LocalHealthServer? = null
+    private var api: LocalBingoApiServer? = null
+    private var authority: BingoSessionAuthority? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -27,7 +29,6 @@ class HostService : Service() {
             return START_NOT_STICKY
         }
         relay?.close()
-        health?.stop()
         val prefs = getSharedPreferences("bf-host", MODE_PRIVATE)
         val deviceId = prefs.getString("device-id", null) ?: java.util.UUID.randomUUID().toString().also {
             prefs.edit().putString("device-id", it).apply()
@@ -39,7 +40,8 @@ class HostService : Service() {
         HostStatus.relayState.set("connecting")
         HostStatus.relayConnected.set(false)
 
-        health = LocalHealthServer().also { it.start() }
+        if (authority == null) authority = BingoSessionAuthority()
+        if (api == null) api = LocalBingoApiServer(authority!!).also { it.start() }
         relay = HearthRelayClient(endpoint, deviceId, secret) { state, error ->
             HostStatus.relayState.set(state)
             HostStatus.relayConnected.set(state == "connected")
@@ -51,7 +53,10 @@ class HostService : Service() {
 
     override fun onDestroy() {
         relay?.close()
-        health?.stop()
+        api?.stop()
+        api = null
+        authority = null
+        HostStatus.activeRoomCode.set("")
         HostStatus.running.set(false)
         HostStatus.relayConnected.set(false)
         HostStatus.relayState.set("stopped")
