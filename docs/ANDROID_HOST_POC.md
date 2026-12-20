@@ -83,3 +83,28 @@ The first implementation slice should demonstrate:
 ## Definition of done
 
 A reproducible test report demonstrates one Android host and at least two client devices playing a complete 90-ball game on an isolated local network with no internet connection. The host can participate with their own ticket when selected, and can run automatic calling without needing a separate caller device.
+
+
+## Verified Android integration findings
+
+The source inspection at the current Hearth and BF main branches establishes the following:
+
+- Hearth's Android server is implemented in Kotlin. Its server core is pure JVM code, and the Android app wraps it in a foreground `ServerService` that acquires wake/Wi-Fi locks while active.
+- The Hearth Android service is private to the Hearth app (`android:exported="false"`) and is not currently exposed as a reusable Android library module. BF cannot simply import or start that service from a separate app without a supported integration surface from Hearth.
+- The Hearth Android server implements the v1 WebSocket relay and UDP discovery. The relay protocol is specified in `packages/protocol`; a native BF client can implement the documented WebSocket frames without changing Hearth.
+- The Hearth JavaScript SDK accepts an injected WebSocket implementation, but the existing BF host service uses Node HTTP/crypto modules and the Node-side SDK entry point. That service is not an Android runtime.
+- BF's bingo engine has no runtime dependencies beyond platform JavaScript APIs. The authority uses `globalThis.crypto.getRandomValues()` and `crypto.randomUUID()`; these are available in modern Android WebView JavaScript, but this alone does not make the Node HTTP host service portable.
+- The Android Hearth app's existing HTTP endpoint is a status/discovery surface, not a host for BF's web app or API.
+
+## Consequence for the proof of concept
+
+The supported boundary available today is two separate responsibilities:
+
+1. Hearth's installed Android app runs its own foreground relay service.
+2. A BF Android host app runs the authoritative game session and connects to that relay as a normal Hearth client.
+
+The BF app must not try to call Hearth's private service directly or duplicate Hearth's server implementation. Its integration should use the documented v1 WebSocket protocol and keep all game authority, admission, tickets, commands, snapshots and caller scheduling inside BF.
+
+For the first Android spike, prefer a native Kotlin BF foreground service and local HTTP/API, with the Hearth client implemented against the documented v1 WebSocket protocol. This avoids introducing an unverified embedded Node runtime. The TypeScript engine/authority remain the behavioural reference; the Kotlin implementation must have parity tests against shared scenarios before it is treated as production-ready.
+
+This is a runtime direction for the spike, not a claim that the Android implementation is already complete. The next code slice should prove: Kotlin host connects to an already-running Hearth Android relay, creates a BF room, serves a local health/status endpoint, and survives the app UI moving to the background while the foreground service remains active.
