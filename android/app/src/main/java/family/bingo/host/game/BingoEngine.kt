@@ -162,18 +162,33 @@ class BingoEngine(private val random: Random = Random.Default) {
         playerId: String,
         requested: WinType,
         ticketId: String? = null,
+        rowIndices: List<Int> = emptyList(),
     ): ClaimValidation {
         val player = state.players.find { it.id == playerId }
             ?: return ClaimValidation(false, null, "Player not found.")
+        if (requested != state.winningStage) {
+            return ClaimValidation(false, null, "The next winning condition is ${state.winningStage.name.replace("_", " ")}.")
+        }
         val candidates = player.tickets.filter { ticketId == null || it.id == ticketId }
         if (candidates.isEmpty()) return ClaimValidation(false, null, "Ticket not found.")
         candidates.forEach { ticket ->
-            val actual = getWinType(ticket, state.calledNumbers)
-            if (actual != null && actual.ordinal >= requested.ordinal) {
-                return ClaimValidation(true, actual, ticketId = ticket.id)
+            val completedRows = ticket.rows.mapIndexedNotNull { index, row ->
+                if (row.filterNotNull().all { it in state.calledNumbers }) index else null
             }
+            val validPattern = when (requested) {
+                WinType.LINE -> rowIndices.size == 1 && rowIndices.distinct().size == 1 &&
+                    rowIndices.all { it in completedRows }
+                WinType.TWO_LINES -> rowIndices.size == 2 && rowIndices.distinct().size == 2 &&
+                    rowIndices.all { it in completedRows }
+                WinType.FULL_HOUSE -> ticket.rows.flatten().filterNotNull().all { it in state.calledNumbers }
+            }
+            if (validPattern) return ClaimValidation(true, requested, ticketId = ticket.id)
         }
-        return ClaimValidation(false, null, "That winning pattern has not been completed on any eligible ticket.")
+        return ClaimValidation(false, null, when (requested) {
+            WinType.LINE -> "Select one completed row on this ticket."
+            WinType.TWO_LINES -> "Select two completed rows on the same ticket."
+            WinType.FULL_HOUSE -> "All 15 numbers on this ticket must have been called."
+        })
     }
 
     fun submitClaim(
@@ -182,13 +197,13 @@ class BingoEngine(private val random: Random = Random.Default) {
         winType: WinType,
         submittedAt: Long,
         ticketId: String? = null,
+        rowIndices: List<Int> = emptyList(),
     ): GameState {
         check(state.phase == GamePhase.PLAYING) { "Claims can only be submitted during play." }
-        val validation = validateClaim(state, playerId, winType, ticketId)
-        check(validation.valid) { validation.reason ?: "Invalid claim." }
+        val validation = validateClaim(state, playerId, winType, ticketId, rowIndices)
         return state.copy(
             phase = GamePhase.CLAIM_PENDING,
-            pendingClaim = PendingClaim(playerId, validation.winType!!, submittedAt, validation.ticketId),
+            pendingClaim = PendingClaim(playerId, winType, submittedAt, ticketId, rowIndices, validation.valid, validation.reason),
         )
     }
 
@@ -197,12 +212,20 @@ class BingoEngine(private val random: Random = Random.Default) {
             "There is no claim awaiting a decision."
         }
         if (!accepted) return state.copy(phase = GamePhase.PLAYING, pendingClaim = null)
-        val winner = state.pendingClaim.playerId
+        val claim = state.pendingClaim
+        if (accepted) check(claim.valid) { claim.validationMessage ?: "This claim has not been verified." }
+        val winner = claim.playerId
         val winners = if (winner in state.winnerIds) state.winnerIds else state.winnerIds + winner
+        val nextStage = when (state.winningStage) {
+            WinType.LINE -> WinType.TWO_LINES
+            WinType.TWO_LINES -> WinType.FULL_HOUSE
+            WinType.FULL_HOUSE -> null
+        }
         return state.copy(
-            phase = if (state.allowMultipleWinners) GamePhase.PLAYING else GamePhase.COMPLETED,
+            phase = if (nextStage == null) GamePhase.COMPLETED else GamePhase.PLAYING,
             pendingClaim = null,
             winnerIds = winners,
+            winningStage = nextStage ?: WinType.FULL_HOUSE,
         )
     }
 }

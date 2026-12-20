@@ -272,12 +272,24 @@ class LocalBingoApiServer(
                     body.optInt("number", -1), body.optBoolean("marked", true), body.optString("ticketId").takeIf { it.isNotBlank() })
                 bridge.publishCurrentState(roomCode, "mark")
             }
+            "rematch-vote" -> {
+                authority.voteRematch(
+                    roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                    body.optBoolean("continuePlaying", false),
+                )
+                bridge.publishCurrentState(roomCode, "rematch-vote")
+            }
+            "rematch-start" -> {
+                authority.startRematch(roomCode, body.optString("hostToken", ""))
+                bridge.publishCurrentState(roomCode, "rematch-start")
+            }
             "claim" -> {
                 val winType = runCatching { family.bingo.host.game.WinType.valueOf(body.optString("winType").uppercase()) }
                     .getOrElse { throw IllegalArgumentException("Choose Line, Two Lines or Full House.") }
                 authority.submitClaim(
                     roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
                     winType, body.optString("ticketId").takeIf { it.isNotBlank() },
+                    (body.optJSONArray("rowIndices") ?: JSONArray()).let { rows -> (0 until rows.length()).map { rows.getInt(it) } },
                 )
                 bridge.publishCurrentState(roomCode, "claim")
             }
@@ -356,6 +368,8 @@ class LocalBingoApiServer(
             .put("highlightCalledNumbers", snapshot.highlightCalledNumbers)
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
+            .put("winningStage", snapshot.winningStage.name)
+            .put("rematchVotes", JSONObject(snapshot.rematchVotes))
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->
             val rows = JSONArray()
@@ -371,7 +385,10 @@ class LocalBingoApiServer(
                 .put("playerId", claim.playerId)
                 .put("winType", claim.winType.name)
                 .put("ticketId", claim.ticketId ?: JSONObject.NULL)
-                .put("submittedAt", claim.submittedAt))
+                .put("submittedAt", claim.submittedAt)
+                .put("rowIndices", JSONArray(claim.rowIndices))
+                .put("valid", claim.valid)
+                .put("validationMessage", claim.validationMessage ?: JSONObject.NULL))
         }
         return response
     }
