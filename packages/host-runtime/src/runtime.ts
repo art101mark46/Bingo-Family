@@ -48,6 +48,8 @@ export class BingoHostRuntime {
   disconnectDevice(hearthDeviceUuid: string): void { this.authority.disconnectDevice(hearthDeviceUuid); }
   setPlayerReady(code: string, playerId: string, token: string, ready: boolean): void { this.authority.setPlayerReady(code, playerId, token, ready); }
   startRoom(code: string, playerId: string, token: string): void { this.authority.startSession(code, playerId, token); }
+  drawNextNumber(code: string, playerId: string, token: string): number { return this.authority.drawNextNumber(code, playerId, token); }
+  markPlayerNumber(code: string, playerId: string, token: string, number: number, marked: boolean): void { this.authority.markPlayerNumber(code, playerId, token, number, marked); }
   getSnapshotForPlayer(code: string, playerId: string, token: string) { return this.authority.getSnapshotForPlayer(code, playerId, token); }
 
   getSnapshot(code: string) { return this.authority.getSnapshot(code); }
