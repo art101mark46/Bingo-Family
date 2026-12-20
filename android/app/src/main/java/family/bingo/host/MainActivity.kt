@@ -48,6 +48,12 @@ class MainActivity : Activity() {
             text = "Stop host service"
             setOnClickListener { stopService(Intent(this@MainActivity, HostService::class.java)) }
         })
+        layout.addView(Button(this).apply {
+            text = "Open host dashboard"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("http://127.0.0.1:8091/host")))
+            }
+        })
         status = TextView(this).apply { textSize = 14f; text = statusText() }
         layout.addView(status)
         setContentView(layout)
@@ -76,7 +82,7 @@ class MainActivity : Activity() {
         "Hearth: ${HostStatus.relayState.get()}\n" +
         "Local API: http://<this-phone-ip>:8091\n" +
         "Create a room with POST /api/rooms; join with POST /api/rooms/{code}/join.\n" +
-        "Session authority runs in this service; game events are not yet relayed through Hearth."
+        "Players scan the QR code using the same Wi-Fi network."
 
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
