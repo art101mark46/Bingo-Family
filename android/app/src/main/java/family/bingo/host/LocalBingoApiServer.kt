@@ -320,6 +320,7 @@ class LocalBingoApiServer(
     private fun lanAddress(): String =
         Collections.list(NetworkInterface.getNetworkInterfaces())
             .filter { it.isUp && !it.isLoopback }
+            .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("ap")) 0 else 1 }
             .flatMap { Collections.list(it.inetAddresses) }
             .filterIsInstance<Inet4Address>()
             .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }
