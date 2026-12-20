@@ -74,8 +74,9 @@ class MainActivity : Activity() {
     private fun statusText(): String =
         "Service: ${if (HostStatus.running.get()) "running" else "stopped"}\n" +
         "Hearth: ${HostStatus.relayState.get()}\n" +
-        "Local status: http://<this-phone-ip>:8091/health\n" +
-        "This proof of concept connects to Hearth and exposes health only. It does not yet create or host bingo rooms."
+        "Local API: http://<this-phone-ip>:8091\n" +
+        "POST /api/rooms creates a room; /api/rooms/{code}/join admits a player.\n" +
+        "The Android service owns session authority. Game messages are not yet relayed through Hearth."
 
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
