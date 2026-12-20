@@ -1,0 +1,40 @@
+name: Android release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Run Android unit tests
+        working-directory: android
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Build installable debug APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Prepare release APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "Bingo-Family-${GITHUB_REF_NAME}.apk"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Bingo Family ${{ github.ref_name }}"
+          generate_release_notes: true
+          prerelease: true
+          files: "Bingo-Family-${{ github.ref_name }}.apk"
