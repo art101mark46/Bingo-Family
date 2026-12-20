@@ -80,8 +80,9 @@ class BingoEngine(private val random: Random = Random.Default) {
     fun addPlayer(state: GameState, player: BingoPlayer): GameState {
         check(state.phase == GamePhase.LOBBY) { "Players can only join in the lobby." }
         require(state.players.none { it.id == player.id }) { "That player is already in this game." }
-        require(isValidTicket(player.ticket)) { "Player ticket is invalid." }
-        return state.copy(players = state.players + player.copy(markedNumbers = emptySet()))
+        require(player.tickets.all(::isValidTicket)) { "A player ticket is invalid." }
+        require(player.tickets.map { it.id }.toSet().size == player.tickets.size) { "Player ticket IDs must be unique." }
+        return state.copy(players = state.players + player.copy(markedNumbers = emptySet(), marksByTicket = emptyMap()))
     }
 
     fun setReady(state: GameState): GameState {
@@ -108,16 +109,29 @@ class BingoEngine(private val random: Random = Random.Default) {
         )
     }
 
-    fun markNumber(state: GameState, playerId: String, number: Int, marked: Boolean): GameState {
+    fun markNumber(
+        state: GameState,
+        playerId: String,
+        number: Int,
+        marked: Boolean,
+        ticketId: String? = null,
+    ): GameState {
         check(state.phase == GamePhase.PLAYING) { "Tickets can only be marked during play." }
         require(number in 1..90) { "Bingo numbers must be integers from 1 to 90." }
         val player = state.players.find { it.id == playerId } ?: error("Player not found.")
-        require(player.ticket.rows.any { number in it }) { "That number is not on your ticket." }
+        val ticket = player.tickets.firstOrNull { ticketId == null && it.id == player.ticket.id || it.id == ticketId }
+            ?: throw IllegalArgumentException("Ticket not found.")
+        require(ticket.rows.any { number in it }) { "That number is not on this ticket." }
         require(!marked || number in state.calledNumbers) { "You can only mark a number after it has been called." }
-        val nextMarks = if (marked) player.markedNumbers + number else player.markedNumbers - number
-        if (nextMarks == player.markedNumbers) return state
+        val current = player.marksFor(ticket.id)
+        val next = if (marked) current + number else current - number
+        if (next == current) return state
+        val byTicket = player.marksByTicket.toMutableMap().apply { put(ticket.id, next) }
         return state.copy(players = state.players.map {
-            if (it.id == playerId) it.copy(markedNumbers = nextMarks) else it
+            if (it.id == playerId) it.copy(
+                markedNumbers = if (ticket.id == player.ticket.id) next else it.markedNumbers,
+                marksByTicket = byTicket,
+            ) else it
         })
     }
 
@@ -143,24 +157,38 @@ class BingoEngine(private val random: Random = Random.Default) {
         }
     }
 
-    fun validateClaim(state: GameState, playerId: String, requested: WinType): ClaimValidation {
+    fun validateClaim(
+        state: GameState,
+        playerId: String,
+        requested: WinType,
+        ticketId: String? = null,
+    ): ClaimValidation {
         val player = state.players.find { it.id == playerId }
             ?: return ClaimValidation(false, null, "Player not found.")
-        val actual = getWinType(player.ticket, state.calledNumbers)
-            ?: return ClaimValidation(false, null, "The ticket has not completed a winning pattern.")
-        if (actual.ordinal < requested.ordinal) {
-            return ClaimValidation(false, actual, "That winning pattern has not been completed.")
+        val candidates = player.tickets.filter { ticketId == null || it.id == ticketId }
+        if (candidates.isEmpty()) return ClaimValidation(false, null, "Ticket not found.")
+        candidates.forEach { ticket ->
+            val actual = getWinType(ticket, state.calledNumbers)
+            if (actual != null && actual.ordinal >= requested.ordinal) {
+                return ClaimValidation(true, actual, ticketId = ticket.id)
+            }
         }
-        return ClaimValidation(true, actual)
+        return ClaimValidation(false, null, "That winning pattern has not been completed on any eligible ticket.")
     }
 
-    fun submitClaim(state: GameState, playerId: String, winType: WinType, submittedAt: Long): GameState {
+    fun submitClaim(
+        state: GameState,
+        playerId: String,
+        winType: WinType,
+        submittedAt: Long,
+        ticketId: String? = null,
+    ): GameState {
         check(state.phase == GamePhase.PLAYING) { "Claims can only be submitted during play." }
-        val validation = validateClaim(state, playerId, winType)
+        val validation = validateClaim(state, playerId, winType, ticketId)
         check(validation.valid) { validation.reason ?: "Invalid claim." }
         return state.copy(
             phase = GamePhase.CLAIM_PENDING,
-            pendingClaim = PendingClaim(playerId, validation.winType!!, submittedAt),
+            pendingClaim = PendingClaim(playerId, validation.winType!!, submittedAt, validation.ticketId),
         )
     }
 

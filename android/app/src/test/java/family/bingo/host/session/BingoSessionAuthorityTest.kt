@@ -155,4 +155,55 @@ class BingoSessionAuthorityTest {
             authority.setPlayerReady(host.roomCode, guest.playerId, "wrong-token", true)
         }
     }
+
+    @Test fun playerCanReceiveSeveralUniqueCardsAndMarkThemIndependently() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        val player = authority.joinSession(host.roomCode, "Player", cardCount = 3)
+        val second = authority.joinSession(host.roomCode, "Second")
+        authority.setPlayerReady(host.roomCode, player.playerId, player.playerToken, true)
+        authority.setPlayerReady(host.roomCode, second.playerId, second.playerToken, true)
+        authority.startGame(host.roomCode, host.hostToken)
+
+        val before = authority.playerSnapshot(player.roomCode, player.playerId, player.playerToken)
+        assertEquals(3, before.yourTickets.size)
+        assertEquals(3, before.yourTickets.map { it.id }.toSet().size)
+        assertEquals(3, before.yourTickets.map { it.rows.toString() }.toSet().size)
+
+        val firstTicket = before.yourTickets.first()
+        val firstNumbers = firstTicket.rows.flatten().filterNotNull().toSet()
+        var called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        while (called !in firstNumbers) called = authority.drawNextNumber(host.roomCode, host.hostToken)
+        authority.markNumber(player.roomCode, player.playerId, player.playerToken, called, true, firstTicket.id)
+
+        val after = authority.playerSnapshot(player.roomCode, player.playerId, player.playerToken)
+        assertTrue(called in after.yourMarkedNumbersByTicket[firstTicket.id].orEmpty())
+        assertTrue(after.yourTickets.drop(1).all { after.yourMarkedNumbersByTicket[it.id].orEmpty().isEmpty() })
+    }
+
+    @Test fun hostCanConfigureCalledNumberDisplayAndHighlightBeforeStarting() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY)
+        authority.configureDisplay(host.roomCode, host.hostToken, false, "FULL_GRID")
+        val snapshot = authority.hostSnapshot(host.roomCode, host.hostToken)
+        assertFalse(snapshot.highlightCalledNumbers)
+        assertEquals("FULL_GRID", snapshot.calledNumbersDisplay)
+    }
+
+    @Test fun playerCanSubmitWinClaimAndHostCanResolveIt() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Caller", HostParticipation.HOST_ONLY, allowMultipleWinners = true)
+        val player = authority.joinSession(host.roomCode, "Player")
+        val second = authority.joinSession(host.roomCode, "Second")
+        authority.setPlayerReady(host.roomCode, player.playerId, player.playerToken, true)
+        authority.setPlayerReady(host.roomCode, second.playerId, second.playerToken, true)
+        authority.startGame(host.roomCode, host.hostToken)
+        repeat(90) { authority.drawNextNumber(host.roomCode, host.hostToken) }
+        val ticketId = authority.playerSnapshot(player.roomCode, player.playerId, player.playerToken).yourTicket!!.id
+        authority.submitClaim(player.roomCode, player.playerId, player.playerToken,
+            family.bingo.host.game.WinType.LINE, ticketId)
+        assertEquals(GamePhase.CLAIM_PENDING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
+        authority.resolveClaim(host.roomCode, host.hostToken, true)
+        assertEquals(GamePhase.PLAYING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
+    }
 }

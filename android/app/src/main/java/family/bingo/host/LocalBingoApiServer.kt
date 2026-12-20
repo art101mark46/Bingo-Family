@@ -156,6 +156,9 @@ class LocalBingoApiServer(
                 hostName = body.optString("hostName", ""),
                 participation = participation,
                 allowMultipleWinners = body.optBoolean("allowMultipleWinners", true),
+                cardCount = body.optInt("cardCount", 1),
+                highlightCalledNumbers = body.optBoolean("highlightCalledNumbers", true),
+                calledNumbersDisplay = body.optString("calledNumbersDisplay", "ROLLING"),
             )
             val channel = "bf1.${credentials.sessionId}"
             try {
@@ -197,7 +200,7 @@ class LocalBingoApiServer(
             return bridge.eventsAfter(roomCode, after)
         }
         if (method == "POST" && action == "join") {
-            val credentials = authority.joinSession(roomCode, body.optString("playerName", ""))
+            val credentials = authority.joinSession(roomCode, body.optString("playerName", ""), body.optInt("cardCount", 1))
             bridge.publishCurrentState(roomCode, "player-joined")
             return JSONObject()
                 .put("roomCode", credentials.roomCode)
@@ -266,8 +269,29 @@ class LocalBingoApiServer(
             }
             "mark" -> {
                 authority.markNumber(roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
-                    body.optInt("number", -1), body.optBoolean("marked", true))
+                    body.optInt("number", -1), body.optBoolean("marked", true), body.optString("ticketId").takeIf { it.isNotBlank() })
                 bridge.publishCurrentState(roomCode, "mark")
+            }
+            "claim" -> {
+                val winType = runCatching { family.bingo.host.game.WinType.valueOf(body.optString("winType").uppercase()) }
+                    .getOrElse { throw IllegalArgumentException("Choose Line, Two Lines or Full House.") }
+                authority.submitClaim(
+                    roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                    winType, body.optString("ticketId").takeIf { it.isNotBlank() },
+                )
+                bridge.publishCurrentState(roomCode, "claim")
+            }
+            "claim-accept", "claim-reject" -> {
+                authority.resolveClaim(roomCode, body.optString("hostToken", ""), action == "claim-accept")
+                bridge.publishCurrentState(roomCode, action)
+            }
+            "settings" -> {
+                authority.configureDisplay(
+                    roomCode, body.optString("hostToken", ""),
+                    body.optBoolean("highlightCalledNumbers", true),
+                    body.optString("calledNumbersDisplay", "ROLLING"),
+                )
+                bridge.publishCurrentState(roomCode, "settings")
             }
             "close" -> {
                 authority.hostSnapshot(roomCode, body.optString("hostToken", ""))
@@ -301,6 +325,22 @@ class LocalBingoApiServer(
         snapshot.winnerIds.forEach { winnerId -> winners.put(winnerId) }
         val marked = JSONArray()
         snapshot.yourMarkedNumbers.forEach { number -> marked.put(number) }
+        val tickets = JSONArray()
+        snapshot.yourTickets.forEach { ticket ->
+            val rows = JSONArray()
+            ticket.rows.forEach { row ->
+                val values = JSONArray()
+                row.forEach { value -> values.put(value ?: JSONObject.NULL) }
+                rows.put(values)
+            }
+            tickets.put(JSONObject().put("id", ticket.id).put("rows", rows))
+        }
+        val marksByTicket = JSONObject()
+        snapshot.yourMarkedNumbersByTicket.forEach { (ticketId, numbers) ->
+            val values = JSONArray()
+            numbers.forEach { values.put(it) }
+            marksByTicket.put(ticketId, values)
+        }
         val response = JSONObject()
             .put("roomCode", snapshot.roomCode)
             .put("sessionId", snapshot.sessionId)
@@ -311,6 +351,11 @@ class LocalBingoApiServer(
             .put("yourMarkedNumbers", marked)
             .put("remainingCount", snapshot.remainingCount)
             .put("winnerIds", winners)
+            .put("yourTickets", tickets)
+            .put("yourMarkedNumbersByTicket", marksByTicket)
+            .put("highlightCalledNumbers", snapshot.highlightCalledNumbers)
+            .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
+            .put("allowMultipleWinners", snapshot.allowMultipleWinners)
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->
             val rows = JSONArray()
@@ -320,6 +365,13 @@ class LocalBingoApiServer(
                 rows.put(values)
             }
             response.put("yourTicket", JSONObject().put("id", ticket.id).put("rows", rows))
+        }
+        snapshot.pendingClaim?.let { claim ->
+            response.put("pendingClaim", JSONObject()
+                .put("playerId", claim.playerId)
+                .put("winType", claim.winType.name)
+                .put("ticketId", claim.ticketId ?: JSONObject.NULL)
+                .put("submittedAt", claim.submittedAt))
         }
         return response
     }
