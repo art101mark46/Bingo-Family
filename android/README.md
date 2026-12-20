@@ -39,13 +39,13 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 ## What is not implemented yet
 
 - Phone-friendly room creation/join UI, QR code, or served web client.
-- Client-side sequence tracking and automatic gap detection/recovery are not yet implemented. The authenticated snapshot endpoint now returns `eventSequence`, captured atomically against the host event queue, as the resume point after reconnect.
+- A reusable `BingoEventSequenceTracker` now applies contiguous events, ignores duplicates/old events, buffers out-of-order events, and fetches an authenticated snapshot when it detects a sequence gap. After applying the snapshot, it resumes with buffered events newer than the snapshot sequence. The caller supplies the authenticated snapshot request and applies the returned private player snapshot.
 - Persistence if Android kills the service/process.
 - Automatic number caller.
 - Physical-device interoperability testing.
 - No phone-friendly room creation/join UI, QR code, or served web client.
 - No automatic number caller.
-- No reconnect recovery, event sequence replay or persistence.
+- No event replay or persistence if Android kills the service/process.
 - If Android kills the service/process, its in-memory sessions are lost.
 - No physical-device interoperability test has yet been completed.
 
