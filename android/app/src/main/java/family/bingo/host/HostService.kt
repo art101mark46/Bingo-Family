@@ -41,13 +41,14 @@ class HostService : Service() {
         HostStatus.relayConnected.set(false)
 
         if (authority == null) authority = BingoSessionAuthority()
-        if (api == null) api = LocalBingoApiServer(authority!!).also { it.start() }
-        relay = HearthRelayClient(endpoint, deviceId, secret) { state, error ->
+        val hearth = HearthRelayClient(endpoint, deviceId, secret) { state, error ->
             HostStatus.relayState.set(state)
             HostStatus.relayConnected.set(state == "connected")
             HostStatus.lastError.set(error)
             updateNotification(if (state == "connected") "Connected to Hearth relay" else "Hearth: $state")
-        }.also { it.connect() }
+        }
+        relay = hearth.also { it.connect() }
+        if (api == null) api = LocalBingoApiServer(authority!!, hearth).also { it.start() }
         return START_STICKY
     }
 
@@ -57,6 +58,7 @@ class HostService : Service() {
         api = null
         authority = null
         HostStatus.activeRoomCode.set("")
+        HostStatus.activeChannel.set("")
         HostStatus.running.set(false)
         HostStatus.relayConnected.set(false)
         HostStatus.relayState.set("stopped")
