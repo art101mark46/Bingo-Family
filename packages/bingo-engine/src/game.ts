@@ -21,7 +21,10 @@ export function addPlayer(state: GameState, player: Player): GameState {
   if (state.players.some((existing) => existing.id === player.id)) {
     throw new Error("That player is already in this game.");
   }
-  return { ...state, players: [...state.players, player] };
+  return {
+    ...state,
+    players: [...state.players, { ...player, markedNumbers: player.markedNumbers ?? [] }],
+  };
 }
 
 export function setReady(state: GameState): GameState {
@@ -50,6 +53,32 @@ export function drawNumber(state: GameState, number?: number): GameState {
     ...state,
     calledNumbers: [...state.calledNumbers, selected],
     remainingNumbers: state.remainingNumbers.filter((candidate) => candidate !== selected),
+  };
+}
+
+/** Apply a player's ticket mark on the authoritative game state. */
+export function markNumber(state: GameState, playerId: string, number: number, marked: boolean): GameState {
+  if (state.phase !== "playing") throw new Error("Tickets can only be marked during play.");
+  if (!Number.isInteger(number) || number < MIN_NUMBER || number > MAX_NUMBER) {
+    throw new Error("Bingo numbers must be integers from 1 to 90.");
+  }
+  const player = state.players.find((candidate) => candidate.id === playerId);
+  if (!player) throw new Error("Player not found.");
+  if (!player.ticket.rows.some((row) => row.includes(number))) {
+    throw new Error("That number is not on your ticket.");
+  }
+  if (marked && !state.calledNumbers.includes(number)) {
+    throw new Error("You can only mark a number after it has been called.");
+  }
+  const current = player.markedNumbers ?? [];
+  const next = marked
+    ? (current.includes(number) ? current : [...current, number])
+    : current.filter((value) => value !== number);
+  if (next === current) return state;
+  return {
+    ...state,
+    players: state.players.map((candidate) =>
+      candidate.id === playerId ? { ...candidate, markedNumbers: next } : candidate),
   };
 }
 
