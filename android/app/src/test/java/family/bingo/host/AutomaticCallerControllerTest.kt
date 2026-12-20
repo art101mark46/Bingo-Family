@@ -30,8 +30,7 @@ class AutomaticCallerControllerTest {
         val credentials = createPlayingRoom(authority)
         val caller = AutomaticCallerController(authority, { _, _ -> })
         try {
-            // Start requires PLAYING; start before pause to exercise pause-aware ticks.
-            authority.resumeGame(credentials.first, credentials.second)
+            // Start before pause to exercise pause-aware ticks.
             caller.start(credentials.first, credentials.second, 1_000)
             authority.pauseGame(credentials.first, credentials.second)
             Thread.sleep(1_200)
@@ -63,11 +62,11 @@ class AutomaticCallerControllerTest {
 
     private fun createPlayingRoom(authority: BingoSessionAuthority): Pair<String, String> {
         val host = authority.createSession("Host", HostParticipation.HOST_ONLY)
+        // Admit everyone before readiness; the authority closes the lobby once all
+        // currently admitted players are ready.
         val player = authority.joinSession(host.roomCode, "Player")
-        authority.setPlayerReady(host.roomCode, player.playerId, player.playerToken, true)
-        // HOST_ONLY has no host player; one guest is the only player, which is enough
-        // for a valid game only when a second guest is added.
         val second = authority.joinSession(host.roomCode, "Player 2")
+        authority.setPlayerReady(host.roomCode, player.playerId, player.playerToken, true)
         authority.setPlayerReady(host.roomCode, second.playerId, second.playerToken, true)
         authority.startGame(host.roomCode, host.hostToken)
         assertEquals(GamePhase.PLAYING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
