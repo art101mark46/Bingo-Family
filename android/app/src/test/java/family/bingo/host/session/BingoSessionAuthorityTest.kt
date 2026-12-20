@@ -201,9 +201,10 @@ class BingoSessionAuthorityTest {
         repeat(90) { authority.drawNextNumber(host.roomCode, host.hostToken) }
         val ticketId = authority.playerSnapshot(player.roomCode, player.playerId, player.playerToken).yourTicket!!.id
         authority.submitClaim(player.roomCode, player.playerId, player.playerToken,
-            family.bingo.host.game.WinType.LINE, ticketId)
+            family.bingo.host.game.WinType.LINE, ticketId, listOf(0))
         assertEquals(GamePhase.CLAIM_PENDING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
         authority.resolveClaim(host.roomCode, host.hostToken, true)
+        assertEquals(family.bingo.host.game.WinType.TWO_LINES, authority.hostSnapshot(host.roomCode, host.hostToken).winningStage)
         assertEquals(GamePhase.PLAYING, authority.hostSnapshot(host.roomCode, host.hostToken).phase)
     }
 }
