@@ -14,11 +14,13 @@ The initial runnable HTTP service is in `apps/host`. It connects to an existing 
 | `GET /health` | Health check |
 | `POST /api/rooms` | Create a room; requires `Authorization: Bearer BINGO_HOST_KEY` |
 | `POST /api/rooms/:code/join` | Join with a player name; returns player admission credentials |
+| `POST /api/rooms/:code/ready` | Set the authenticated player ready state |
+| `POST /api/rooms/:code/start` | Start game; host only, minimum two players, everyone ready |
 | `POST /api/rooms/:code/admit` | Bind a valid player token to the client's Hearth device UUID |
-| `GET /api/rooms/:code/snapshot` | Read the public session snapshot |
+| `GET /api/rooms/:code/snapshot` | Read the session snapshot; requires player ID header and bearer token |
 | `POST /api/rooms/:code/close` | Close a room; requires the host key |
 
-The join response contains a bearer-style player token. Keep it in device memory; never put it in a QR code, URL, logs or Hearth channel messages. The client connects to Hearth first, then submits its Hearth UUID and player token to the admission endpoint. The host API binds that token to the UUID.
+The join response contains a bearer-style player token. Keep it in device memory; never put it in a QR code, URL, logs or Hearth channel messages. Snapshot access requires the player ID and token because snapshots contain private ticket data. The first browser lobby uses HTTP polling for snapshots and ready/start actions; browser Hearth subscriptions are not yet wired.
 
 Room creation/closure require a random host key of at least 24 characters. Join/admission attempts are rate-limited per client IP. CORS is open for a separately served browser UI; the API uses no cookies. The service binds to all interfaces by default, so firewall it to the private LAN. Do not expose this API or the plain `ws://` Hearth relay to the public internet.
 
@@ -42,9 +44,9 @@ Environment: `BINGO_HOST_KEY` (required); `BINGO_BIND_HOST` (default `0.0.0.0`);
 ## Limitations still to address
 
 - Sessions and command caches are in memory; process restart loses active games.
-- This is not yet the complete lobby UI or turnkey Docker deployment.
+- The lobby currently refreshes by HTTP polling rather than browser Hearth subscriptions.
 - Node is the authority; phone-hosted authority is not implemented.
-- LAN address discovery and final QR join URL are not implemented.
+- The invite link can be copied, but QR generation and automatic LAN address discovery are not implemented.
 - Browser UI wiring, live Node/Android Hearth interoperability and two-device WAN-off testing remain outstanding.
 - `player.mark-number` still needs authoritative game-model implementation before a complete playable game.
 
