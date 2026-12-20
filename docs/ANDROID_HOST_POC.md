@@ -54,8 +54,11 @@ The following Android slices are now present on `main`:
 - A Kotlin `BingoSessionAuthority` implements host-only and host-and-player participation, room codes, player credentials, readiness, game controls and player-scoped tickets.
 - The Android foreground service now owns that authority and starts a trusted-LAN HTTP API on port 8091. The API supports room creation/join, readiness, start, draw, pause/resume, mark, close and authenticated snapshots.
 - When a room is created, the Android host subscribes to its `bf1.<sessionId>` Hearth channel.
+- A BF-owned command bridge now validates the message envelope, session ID, command ID, actor role and Hearth sender UUID before invoking the Kotlin session authority.
+- Player admission binds a valid player token to the player's Hearth device UUID. Host control is bound to the host device; host-and-player mode keeps the two roles separate on that same device.
+- Accepted commands are deduplicated and produce monotonically sequenced public state events. Shared events contain no ticket or player-private marking data; tickets remain available only through authenticated player snapshots.
 
-This remains a development integration slice. Native Hearth pub/sub is now implemented, but typed Bingo commands and events are not yet connected to it. The API remains the direct HTTP game-control surface. There is no browser/phone join UI, QR code, automatic caller, reconnect recovery, persistence or multi-device physical test report yet. The service's in-memory rooms are lost if Android kills the service/process.
+This remains a development integration slice. There is no phone-friendly join UI, QR code, snapshot replay/recovery of missed events, automatic caller, persistence or multi-device physical test report yet. Reconnect restores the Hearth subscription, but it does not replay events missed while disconnected. The service's in-memory rooms are lost if Android kills the service/process.
 
 ## Proof-of-concept acceptance criteria
 
