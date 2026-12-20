@@ -306,7 +306,7 @@ class BingoSessionAuthority(
         var attempts = 0
         while (result.size < count && attempts < 500) {
             attempts++
-            val ticket = engine.generateTicket("ticket-\$playerId-\${result.size + 1}")
+            val ticket = engine.generateTicket("ticket-$playerId-${result.size + 1}")
             if (signatures.add(ticketSignature(ticket))) result.add(ticket)
         }
         check(result.size == count) { "Could not generate enough unique bingo cards. Please try again." }
