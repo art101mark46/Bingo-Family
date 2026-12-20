@@ -29,14 +29,19 @@
 - [x] Create-room and join-room UI
 - [x] Player list, names, ready state and host start control
 - [x] Polling-based room updates over the host HTTP API
+- [x] Authoritative host-controlled number drawing
+- [x] Player ticket marking validated against the player's own ticket and called numbers
+- [x] Per-player ticket snapshots; other players' tickets are redacted from snapshots and broadcasts
+- [x] Idempotent number-draw requests
 - [ ] QR invite link with direct LAN address
 - [ ] Test one host and at least two browser clients on a private LAN
 - iOS/Android/desktop browser clients
 - Clear handling of networks that block device-to-device traffic
 
 ## Milestone 4 — Complete 90-ball game
-- Ticket display and marking
-- Manual and automatic calling
+- [x] Initial ticket display and marking
+- [x] Manual host-controlled number calling
+- [ ] Automatic calling
 - Caller history and remaining-number display
 - Claim submission, host verification and winner flow
 
