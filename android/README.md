@@ -12,7 +12,7 @@ The Android foreground service now owns the native Kotlin Bingo session authorit
 
 ## What is not implemented yet
 
-- Game events and player commands are not yet published through Hearth. The HTTP API is a temporary direct-LAN development surface.
+- The native transport is now capable of subscribing and publishing, and the host subscribes to its session channel when a room is created. Bingo game commands/events are not yet dispatched over that channel; the HTTP API remains the current game-control surface.
 - No phone-friendly room creation/join UI, QR code, or served web client.
 - No automatic number caller.
 - No reconnect recovery, event sequence replay or persistence.
@@ -57,7 +57,7 @@ The join response contains a player ID and player token. The player then uses `P
 
 Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`. A player snapshot contains only that player's ticket.
 
-All request bodies are JSON and are limited to 16 KB. This API does not yet use Hearth to relay game updates; that is the next networking integration slice.
+All request bodies are JSON and are limited to 16 KB. The host subscribes to the session's bf1.<sessionId> channel when a room is created. Native pub/sub is now implemented, but typed Bingo game events and commands are not yet bridged to it.
 
 ## Security note
 

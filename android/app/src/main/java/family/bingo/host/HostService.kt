@@ -28,7 +28,17 @@ class HostService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (HostStatus.running.get() && HostStatus.relayUrl.get() == endpoint && relay != null) {
+            return START_STICKY
+        }
+        if (HostStatus.running.get() && HostStatus.activeRoomCode.get().isNotBlank()) {
+            HostStatus.lastError.set("Stop the active Bingo room before changing the Hearth relay.")
+            return START_STICKY
+        }
+        api?.stop()
+        api = null
         relay?.close()
+        relay = null
         val prefs = getSharedPreferences("bf-host", MODE_PRIVATE)
         val deviceId = prefs.getString("device-id", null) ?: java.util.UUID.randomUUID().toString().also {
             prefs.edit().putString("device-id", it).apply()
@@ -41,13 +51,19 @@ class HostService : Service() {
         HostStatus.relayConnected.set(false)
 
         if (authority == null) authority = BingoSessionAuthority()
-        if (api == null) api = LocalBingoApiServer(authority!!).also { it.start() }
-        relay = HearthRelayClient(endpoint, deviceId, secret) { state, error ->
-            HostStatus.relayState.set(state)
-            HostStatus.relayConnected.set(state == "connected")
-            HostStatus.lastError.set(error)
-            updateNotification(if (state == "connected") "Connected to Hearth relay" else "Hearth: $state")
-        }.also { it.connect() }
+        val hearth = HearthRelayClient(
+            endpoint = endpoint,
+            deviceId = deviceId,
+            secret = secret,
+            onState = { state, error ->
+                HostStatus.relayState.set(state)
+                HostStatus.relayConnected.set(state == "connected")
+                HostStatus.lastError.set(error)
+                updateNotification(if (state == "connected") "Connected to Hearth relay" else "Hearth: $state")
+            },
+        )
+        relay = hearth.also { it.connect() }
+        if (api == null) api = LocalBingoApiServer(authority!!, hearth).also { it.start() }
         return START_STICKY
     }
 
@@ -57,6 +73,7 @@ class HostService : Service() {
         api = null
         authority = null
         HostStatus.activeRoomCode.set("")
+        HostStatus.activeChannel.set("")
         HostStatus.running.set(false)
         HostStatus.relayConnected.set(false)
         HostStatus.relayState.set("stopped")

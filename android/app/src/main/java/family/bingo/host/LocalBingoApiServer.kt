@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LocalBingoApiServer(
     private val authority: BingoSessionAuthority,
+    private val relay: HearthRelayClient,
     private val port: Int = 8091,
 ) {
     private val active = AtomicBoolean(false)
@@ -115,6 +116,7 @@ class LocalBingoApiServer(
                 .put("relayUrl", HostStatus.relayUrl.get())
                 .put("deviceId", HostStatus.deviceId.get())
                 .put("roomCode", HostStatus.activeRoomCode.get())
+                .put("channel", HostStatus.activeChannel.get())
                 .put("lastError", HostStatus.lastError.get())
         }
 
@@ -125,15 +127,25 @@ class LocalBingoApiServer(
                 "HOST_AND_PLAYER" -> HostParticipation.HOST_AND_PLAYER
                 else -> throw IllegalArgumentException("Unknown host participation mode.")
             }
+            check(HostStatus.relayConnected.get()) { "Connect to Hearth before creating a room." }
             val credentials = authority.createSession(
                 hostName = body.optString("hostName", ""),
                 participation = participation,
                 allowMultipleWinners = body.optBoolean("allowMultipleWinners", true),
             )
+            val channel = "bf1.${credentials.sessionId}"
+            try {
+                relay.subscribe(channel).get(10, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (error: Exception) {
+                authority.closeSession(credentials.roomCode, credentials.hostToken)
+                throw IllegalStateException("Could not subscribe to the Bingo session channel: ${error.cause?.message ?: error.message}")
+            }
             HostStatus.activeRoomCode.set(credentials.roomCode)
+            HostStatus.activeChannel.set(channel)
             val response = JSONObject()
                 .put("roomCode", credentials.roomCode)
                 .put("sessionId", credentials.sessionId)
+                .put("channel", channel)
                 .put("hostId", credentials.hostId)
                 .put("hostToken", credentials.hostToken)
                 .put("participation", credentials.participation.name)
@@ -182,7 +194,12 @@ class LocalBingoApiServer(
             )
             "close" -> {
                 authority.closeSession(roomCode, body.optString("hostToken", ""))
-                if (HostStatus.activeRoomCode.get() == roomCode) HostStatus.activeRoomCode.set("")
+                if (HostStatus.activeRoomCode.get() == roomCode) {
+                    val channel = HostStatus.activeChannel.get()
+                    if (channel.isNotBlank()) relay.unsubscribe(channel)
+                    HostStatus.activeRoomCode.set("")
+                    HostStatus.activeChannel.set("")
+                }
             }
             else -> throw NoSuchElementException("Endpoint not found.")
         }
