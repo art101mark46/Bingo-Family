@@ -49,23 +49,45 @@ class BingoEngineTest {
         assertEquals(GamePhase.PLAYING, engine.resumeGame(paused).phase)
     }
 
-    @Test fun completedTicketCanSubmitAndResolveFullHouseClaim() {
+    @Test fun winningStagesMustBeClaimedInOrderAndFullHouseEndsGame() {
         val (initial, player) = playingState()
         var game = initial
         player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
-        val claim = engine.submitClaim(game, player.id, WinType.FULL_HOUSE, 1234L)
-        assertEquals(GamePhase.CLAIM_PENDING, claim.phase)
-        assertEquals(WinType.FULL_HOUSE, claim.pendingClaim?.winType)
-        val resolved = engine.resolveClaim(claim, true)
-        assertEquals(listOf(player.id), resolved.winnerIds)
-        assertEquals(GamePhase.PLAYING, resolved.phase)
+
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.LINE, 1L,
+            player.ticket.id, listOf(0)), true)
+        assertEquals(WinType.TWO_LINES, game.winningStage)
+        assertEquals(GamePhase.PLAYING, game.phase)
+
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.TWO_LINES, 2L,
+            player.ticket.id, listOf(0, 1)), true)
+        assertEquals(WinType.FULL_HOUSE, game.winningStage)
+        assertEquals(GamePhase.PLAYING, game.phase)
+
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.FULL_HOUSE, 3L,
+            player.ticket.id), true)
+        assertEquals(GamePhase.COMPLETED, game.phase)
+    }
+
+    @Test fun claimsMustIdentifyTheRequiredCompletedRowsOnOneTicket() {
+        val (initial, player) = playingState()
+        var game = initial
+        player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
+        assertThrows(IllegalStateException::class.java) {
+            engine.submitClaim(game, player.id, WinType.LINE, 1L, player.ticket.id)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            engine.submitClaim(game, player.id, WinType.TWO_LINES, 1L, player.ticket.id, listOf(0))
+        }
     }
 
     @Test fun singleWinnerGameCompletesAfterAcceptedClaim() {
         val player = BingoPlayer("p1", "Player One", engine.generateTicket("ticket-1"))
         var game = engine.startGame(engine.setReady(engine.addPlayer(engine.createGame(false), player)))
         player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
-        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.FULL_HOUSE, 99L), true)
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.LINE, 1L, player.ticket.id, listOf(0)), true)
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.TWO_LINES, 2L, player.ticket.id, listOf(0, 1)), true)
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.FULL_HOUSE, 99L, player.ticket.id), true)
         assertEquals(GamePhase.COMPLETED, game.phase)
     }
 }
