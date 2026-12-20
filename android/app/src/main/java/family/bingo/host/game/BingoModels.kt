@@ -23,6 +23,7 @@ data class PendingClaim(
     val winType: WinType,
     val submittedAt: Long,
     val ticketId: String? = null,
+    val rowIndices: List<Int> = emptyList(),
 )
 data class GameState(
     val phase: GamePhase = GamePhase.LOBBY,
@@ -32,6 +33,7 @@ data class GameState(
     val pendingClaim: PendingClaim? = null,
     val winnerIds: List<String> = emptyList(),
     val allowMultipleWinners: Boolean = true,
+    val winningStage: WinType = WinType.LINE,
 )
 data class ClaimValidation(
     val valid: Boolean,
