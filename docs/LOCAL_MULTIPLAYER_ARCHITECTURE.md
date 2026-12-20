@@ -6,7 +6,7 @@ Bingo Family is transport-neutral and host-runtime-neutral. Offline LAN play is 
 
 The game session is authoritative in a Bingo Family application host process/runtime. Hearth is the LAN messaging relay; it is not the game engine, room manager, or authoritative game host. Clients submit commands to the application host, which validates them, changes game state and broadcasts events/snapshots.
 
-See [HEARTH_INTEGRATION.md](./HEARTH_INTEGRATION.md) for the source-checked integration contract and compatibility matrix.
+See [HEARTH_INTEGRATION.md](./HEARTH_INTEGRATION.md) for the source-checked integration contract, application envelope and compatibility matrix.
 
 ## Runtime roles
 
@@ -36,13 +36,13 @@ The game does not require DNS, public internet, cloud authentication or a databa
 4. Players scan the QR code or enter the address/code using the host's displayed instructions.
 5. LAN discovery (for example mDNS/UDP where supported) is an optional convenience, never the only join method. Browser clients cannot send UDP discovery probes and need a direct host/IP address.
 
-A room code alone cannot magically route a phone to a host on an isolated LAN. The QR/direct address is the reliable fallback and should be the primary offline join path.
+A room code alone cannot magically route a phone to a host on an isolated LAN. The QR/direct address is the reliable fallback and should be the primary offline join path. For the MVP, each session uses one opaque Hearth channel; the human room code is resolved by Bingo Family and is never itself a channel credential.
 
 ## Responsibilities
 
 - bingo-engine: 90-ball rules, tickets, number pool, game phases and claim validation. No browser, socket or platform dependencies.
 - networking: typed commands/events and provider contracts shared by all transports.
-- Hearth adapter: maps the shared networking contract to Hearth SDK pub/sub and presence.
+- Hearth adapter: maps the shared networking contract to Hearth SDK pub/sub and presence using the versioned Bingo Family application envelope.
 - Bingo Family host runtime: owns rooms, player authorization, game state, command validation, snapshots, sequence numbers and reconnect credentials.
 - Hearth relay: forwards messages and reports device presence; it does not validate Bingo commands or retain history.
 - Web PWA: player and caller interfaces; can join a local session offline after its app shell has been cached.
@@ -56,9 +56,13 @@ A room code alone cannot magically route a phone to a host on an isolated LAN. T
 - A dropped device is treated as a transport event; Bingo Family applies its own player reconnect grace period.
 - Host shutdown ends the session unless a future explicit host-migration feature is implemented. Do not imply automatic host migration.
 - Persisting a session across a host process restart is a later reliability feature; the initial offline implementation keeps state in host memory and supports client reconnects while the host remains running.
+- The adapter must not assume the SDK's `reconnected` event fires after subscription restoration until Hearth confirms and tests that readiness guarantee.
 
 ## Security and privacy
 
+- Hearth v1 is designed for trusted local networks: current WebSocket traffic is plain `ws://` and the current server implementations do not provide TLS.
+- Do not expose the plain Hearth WebSocket service directly to the public internet. A reverse proxy alone does not make this transport secure.
+- Internet multiplayer requires a separately designed secure gateway/transport with TLS, authentication, authorization and rate limiting.
 - Local sessions use random, unguessable session identifiers and per-player reconnect credentials.
 - Host-only commands are authorized by the Bingo Family host using server-side session roles, not by Hearth presence, a client-supplied player ID, or hidden UI buttons.
 - Hearth's optional shared passcode protects the relay as a whole; it is not per-player authentication or authorization.
@@ -68,12 +72,13 @@ A room code alone cannot magically route a phone to a host on an isolated LAN. T
 ## Implementation sequence
 
 1. Stabilise CI and the shared Bingo Family protocol types.
-2. Confirm the actual public Hearth SDK and host-runtime APIs before writing the adapter; do not guess SDK method names.
-3. Implement the Hearth adapter against the documented @hearth/client API.
-4. Implement a Bingo Family Node host process as the first authoritative reference host.
-5. Connect the web lobby to that provider and test two browser devices on a private LAN using both Node and Android Hearth relays.
-6. Test travel-router and hotspot topologies, including client isolation and reconnect cases.
-7. Add the internet provider behind the same provider interface.
+2. Confirm the actual public Hearth SDK distribution/release and host-runtime APIs before writing the adapter; do not guess SDK method names or package availability.
+3. Confirm the SDK reconnect/subscription-restoration readiness semantics with the Hearth maintainer.
+4. Implement the Hearth adapter against the documented @hearth/client API and generic application envelope.
+5. Implement a Bingo Family Node host process as the first authoritative reference host.
+6. Connect the web lobby to that provider and test two browser devices on a private LAN using both Node and Android Hearth relays.
+7. Test travel-router and hotspot topologies, including client isolation and reconnect cases.
+8. Add the internet provider behind the same provider interface, with a separately secured transport.
 
 ## Explicit platform limitation
 
