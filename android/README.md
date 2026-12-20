@@ -1,6 +1,6 @@
 # Bingo Family Android host spike
 
-This is the first native Android runtime spike. It is deliberately not yet a playable bingo host.
+This is the native Android host proof of concept. The foreground service now owns a Kotlin Bingo session authority and exposes a LAN HTTP API. It is still not a complete multi-device playable client.
 
 ## What it proves
 
@@ -31,6 +31,33 @@ http://<android-host-ip>:8091/health
 A successful relay connection reports `"relayConnected":true`.
 
 Use the host phone's actual LAN address, not `localhost`, on the second device. Android hotspot client isolation and firewall behaviour vary by device/vendor and must be tested.
+
+
+## Local session API (development only)
+
+The host service starts the API at `http://<android-host-ip>:8091`. It is intended for a trusted local network only. The API uses plain HTTP and bearer tokens; do not expose it to the public internet or forward the port.
+
+Create a host-only room:
+
+```bash
+curl -X POST http://<host-ip>:8091/api/rooms \
+  -H 'Content-Type: application/json' \
+  -d '{"hostName":"Caller","participation":"HOST_ONLY"}'
+```
+
+Use `"participation":"HOST_AND_PLAYER"` if the host should also receive a private ticket. The response contains a room code and host token; keep the token private.
+
+Join as a player:
+
+```bash
+curl -X POST http://<host-ip>:8091/api/rooms/<room-code>/join \
+  -H 'Content-Type: application/json' \
+  -d '{"playerName":"Player 1"}'
+```
+
+The join response contains a player ID and player token. The player then uses `POST /api/rooms/<room-code>/ready` with `playerId`, `playerToken` and `ready`. The host uses `POST /start`, `/draw`, `/pause`, `/resume` or `/close` with `hostToken`. Players use `POST /mark` with their player credentials, number and `marked`. Authenticated snapshots are available at `POST /api/rooms/<room-code>/snapshot` with either `{"role":"host","token":"..." }` or `{"role":"player","playerId":"...","token":"..." }`.
+
+All request bodies are JSON. The API limits request bodies to 16 KB. This development API is not yet the Hearth transport and does not provide live updates to other devices; that is a separate integration step.
 
 ## Security note
 
