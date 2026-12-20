@@ -58,7 +58,7 @@ The following Android slices are now present on `main`:
 - Player admission binds a valid player token to the player's Hearth device UUID. Host control is bound to the host device; host-and-player mode keeps the two roles separate on that same device.
 - Accepted commands are deduplicated and produce monotonically sequenced public state events. Shared events contain no ticket or player-private marking data; tickets remain available only through authenticated player snapshots.
 
-This remains a development integration slice. There is no phone-friendly join UI, QR code, snapshot replay/recovery of missed events, automatic caller, persistence or multi-device physical test report yet. Reconnect restores the Hearth subscription, but it does not replay events missed while disconnected. The service's in-memory rooms are lost if Android kills the service/process.
+This remains a development integration slice. There is no phone-friendly join UI, QR code, persistence or multi-device physical test report yet. Reconnect restores the Hearth subscription. The sequenced event tracker is present and tested, but still needs wiring into a player-facing client to recover missed events. Automatic number calling is available through the trusted-LAN API and runs in the Android foreground host service. It pauses while the game is paused or awaiting a claim, resumes with play, and stops when the game is complete or no numbers remain. The service's in-memory rooms are lost if Android kills the service/process.
 
 ## Proof-of-concept acceptance criteria
 
