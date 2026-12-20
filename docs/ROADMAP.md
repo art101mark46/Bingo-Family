@@ -26,9 +26,11 @@
 - [x] Client snapshot and ordered event foundations; complete reconnect flow in the UI
 
 ## Milestone 3 — Lobby and first playable cross-device session
-- Create/join room UI
-- Player list, names, ready state and host controls
-- Test one host and at least two browser clients on a private LAN
+- [x] Create-room and join-room UI
+- [x] Player list, names, ready state and host start control
+- [x] Polling-based room updates over the host HTTP API
+- [ ] QR invite link with direct LAN address
+- [ ] Test one host and at least two browser clients on a private LAN
 - iOS/Android/desktop browser clients
 - Clear handling of networks that block device-to-device traffic
 

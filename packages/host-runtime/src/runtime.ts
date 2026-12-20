@@ -46,6 +46,10 @@ export class BingoHostRuntime {
   }
 
   disconnectDevice(hearthDeviceUuid: string): void { this.authority.disconnectDevice(hearthDeviceUuid); }
+  setPlayerReady(code: string, playerId: string, token: string, ready: boolean): void { this.authority.setPlayerReady(code, playerId, token, ready); }
+  startRoom(code: string, playerId: string, token: string): void { this.authority.startSession(code, playerId, token); }
+  getSnapshotForPlayer(code: string, playerId: string, token: string) { return this.authority.getSnapshotForPlayer(code, playerId, token); }
+
   getSnapshot(code: string) { return this.authority.getSnapshot(code); }
 
   async closeRoom(code: string): Promise<void> {
