@@ -81,7 +81,7 @@ export function generateTicket(id = makeId()): BingoTicket {
     const values = shuffle(Array.from({ length: end - start + 1 }, (_, i) => start + i))
       .slice(0, columnRows[column]!.length)
       .sort((a, b) => a - b);
-    columnRows[column]!.forEach((row, index) => { rows[row]![column] = values[index]!; });
+    columnRows[column]!.sort((a, b) => a - b).forEach((row, index) => { rows[row]![column] = values[index]!; });
   }
 
   const ticket: BingoTicket = { id, rows: rows as unknown as BingoTicket["rows"] };
