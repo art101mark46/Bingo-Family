@@ -5,6 +5,8 @@ import family.bingo.host.game.BingoPlayer
 import family.bingo.host.game.BingoTicket
 import family.bingo.host.game.GamePhase
 import family.bingo.host.game.GameState
+import family.bingo.host.game.PendingClaim
+import family.bingo.host.game.WinType
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
@@ -46,6 +48,12 @@ data class PlayerSessionSnapshot(
     val calledNumbers: List<Int>,
     val remainingCount: Int,
     val winnerIds: List<String>,
+    val yourTickets: List<BingoTicket> = emptyList(),
+    val yourMarkedNumbersByTicket: Map<String, Set<Int>> = emptyMap(),
+    val highlightCalledNumbers: Boolean = true,
+    val calledNumbersDisplay: String = "ROLLING",
+    val allowMultipleWinners: Boolean = true,
+    val pendingClaim: PendingClaim? = null,
 )
 
 /**
@@ -75,6 +83,8 @@ class BingoSessionAuthority(
         val hostParticipation: HostParticipation,
         val players: LinkedHashMap<String, PlayerRecord>,
         var game: GameState,
+        var highlightCalledNumbers: Boolean = true,
+        var calledNumbersDisplay: String = "ROLLING",
     )
 
     private val sessions = linkedMapOf<String, Session>()
@@ -84,6 +94,9 @@ class BingoSessionAuthority(
         hostName: String,
         participation: HostParticipation,
         allowMultipleWinners: Boolean = true,
+        cardCount: Int = 1,
+        highlightCalledNumbers: Boolean = true,
+        calledNumbersDisplay: String = "ROLLING",
     ): HostCredentials {
         require(validName(hostName)) { "Host name must be between 1 and 32 characters." }
         var code: String
@@ -97,12 +110,17 @@ class BingoSessionAuthority(
         var game = engine.createGame(allowMultipleWinners)
         var playerId: String? = null
         var playerToken: String? = null
+        require(cardCount in 1..12) { "Choose between 1 and 12 bingo cards." }
+        require(calledNumbersDisplay in setOf("ROLLING", "RECENT_GRID", "FULL_GRID")) { "Unknown called-number display." }
 
         if (participation == HostParticipation.HOST_AND_PLAYER) {
             playerId = UUID.randomUUID().toString()
             playerToken = newToken()
-            val ticket = engine.generateTicket("ticket-$playerId")
-            game = engine.addPlayer(game, BingoPlayer(playerId, hostName, ticket, connected = true))
+            val tickets = generateUniqueTickets(cardCount, emptySet(), playerId)
+            game = engine.addPlayer(game, BingoPlayer(
+                id = playerId, name = hostName, ticket = tickets.first(), connected = true,
+                additionalTickets = tickets.drop(1),
+            ))
             players[playerId] = PlayerRecord(playerId, hostName, playerToken)
         }
 
@@ -115,12 +133,14 @@ class BingoSessionAuthority(
             hostParticipation = participation,
             players = players,
             game = game,
+            highlightCalledNumbers = highlightCalledNumbers,
+            calledNumbersDisplay = calledNumbersDisplay,
         )
         return HostCredentials(code, sessionId, hostId, hostToken, participation, playerId, playerToken)
     }
 
     @Synchronized
-    fun joinSession(roomCode: String, playerName: String): PlayerCredentials {
+    fun joinSession(roomCode: String, playerName: String, cardCount: Int = 1): PlayerCredentials {
         val session = session(roomCode)
         check(session.game.phase == GamePhase.LOBBY) { "Players can only join while the lobby is open." }
         require(validName(playerName)) { "Player name must be between 1 and 32 characters." }
@@ -129,10 +149,11 @@ class BingoSessionAuthority(
         }
         val id = UUID.randomUUID().toString()
         val token = newToken()
-        val ticket = engine.generateTicket("ticket-$id")
+        val existing = session.game.players.flatMap { it.tickets }.map { ticketSignature(it) }.toSet()
+        val tickets = generateUniqueTickets(cardCount, existing, id)
         session.game = engine.addPlayer(
             session.game,
-            BingoPlayer(id, playerName, ticket, connected = true),
+            BingoPlayer(id, playerName, tickets.first(), connected = true, additionalTickets = tickets.drop(1)),
         )
         session.players[id] = PlayerRecord(id, playerName, token)
         return PlayerCredentials(session.roomCode, id, token)
@@ -185,10 +206,40 @@ class BingoSessionAuthority(
     }
 
     @Synchronized
-    fun markNumber(roomCode: String, playerId: String, playerToken: String, number: Int, marked: Boolean) {
+    fun markNumber(
+        roomCode: String, playerId: String, playerToken: String, number: Int, marked: Boolean, ticketId: String? = null,
+    ) {
         val session = session(roomCode)
         authenticatePlayer(session, playerId, playerToken)
-        session.game = engine.markNumber(session.game, playerId, number, marked)
+        session.game = engine.markNumber(session.game, playerId, number, marked, ticketId)
+    }
+
+    @Synchronized
+    fun configureDisplay(
+        roomCode: String, hostToken: String, highlightCalledNumbers: Boolean, calledNumbersDisplay: String,
+    ) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        check(session.game.phase == GamePhase.LOBBY) { "Game options can only be changed before the game starts." }
+        require(calledNumbersDisplay in setOf("ROLLING", "RECENT_GRID", "FULL_GRID")) { "Unknown called-number display." }
+        session.highlightCalledNumbers = highlightCalledNumbers
+        session.calledNumbersDisplay = calledNumbersDisplay
+    }
+
+    @Synchronized
+    fun submitClaim(
+        roomCode: String, playerId: String, playerToken: String, winType: WinType, ticketId: String? = null,
+    ) {
+        val session = session(roomCode)
+        authenticatePlayer(session, playerId, playerToken)
+        session.game = engine.submitClaim(session.game, playerId, winType, System.currentTimeMillis(), ticketId)
+    }
+
+    @Synchronized
+    fun resolveClaim(roomCode: String, hostToken: String, accepted: Boolean) {
+        val session = session(roomCode)
+        authenticateHost(session, hostToken)
+        session.game = engine.resolveClaim(session.game, accepted)
     }
 
     /** Unauthenticated snapshot retained for in-module tests only. Network callers must use an authenticated method. */
@@ -228,6 +279,16 @@ class BingoSessionAuthority(
             calledNumbers = session.game.calledNumbers.toList(),
             remainingCount = session.game.remainingNumbers.size,
             winnerIds = session.game.winnerIds.toList(),
+            yourTickets = viewer?.let { player -> session.game.players.firstOrNull { it.id == player.id }?.tickets } ?: emptyList(),
+            yourMarkedNumbersByTicket = viewer?.let { player ->
+                session.game.players.firstOrNull { it.id == player.id }?.let { bingoPlayer ->
+                    bingoPlayer.tickets.associate { it.id to bingoPlayer.marksFor(it.id) }
+                }
+            } ?: emptyMap(),
+            highlightCalledNumbers = session.highlightCalledNumbers,
+            calledNumbersDisplay = session.calledNumbersDisplay,
+            allowMultipleWinners = session.game.allowMultipleWinners,
+            pendingClaim = session.game.pendingClaim,
         )
     }
 
@@ -238,6 +299,22 @@ class BingoSessionAuthority(
         sessions.remove(session.roomCode)
     }
 
+    private fun generateUniqueTickets(count: Int, existing: Set<String>, playerId: String): List<BingoTicket> {
+        require(count in 1..12) { "Choose between 1 and 12 bingo cards." }
+        val signatures = existing.toMutableSet()
+        val result = mutableListOf<BingoTicket>()
+        var attempts = 0
+        while (result.size < count && attempts < 500) {
+            attempts++
+            val ticket = engine.generateTicket("ticket-\$playerId-\${result.size + 1}")
+            if (signatures.add(ticketSignature(ticket))) result.add(ticket)
+        }
+        check(result.size == count) { "Could not generate enough unique bingo cards. Please try again." }
+        return result
+    }
+
+    private fun ticketSignature(ticket: BingoTicket): String =
+        ticket.rows.joinToString("|") { row -> row.joinToString(",") { it?.toString() ?: "-" } }
     private fun session(roomCode: String): Session =
         sessions[roomCode] ?: throw IllegalArgumentException("Session not found.")
 
