@@ -32,6 +32,7 @@ class BingoHearthBridge(
         val playersByDevice: MutableMap<String, PlayerBinding> = linkedMapOf(),
         val processedCommands: LinkedHashMap<String, Long> = linkedMapOf(),
         var sequence: Long = 0,
+        val recentEvents: ArrayDeque<JSONObject> = ArrayDeque(),
     )
 
     private val rooms = ConcurrentHashMap<String, Room>()
@@ -162,6 +163,42 @@ class BingoHearthBridge(
         return barrier.get(5, TimeUnit.SECONDS)
     }
 
+    /**
+     * Returns public events newer than the supplied cursor. A reset is required
+     * when the caller has fallen behind the bounded in-memory event window.
+     * Work is serialized with command handling and snapshot capture.
+     */
+    fun eventsAfter(roomCode: String, afterSequence: Long): JSONObject {
+        require(afterSequence >= 0) { "Event cursor cannot be negative." }
+        val channel = roomByCode[roomCode] ?: throw IllegalArgumentException("Session not registered.")
+        val result = CompletableFuture<JSONObject>()
+        worker.execute {
+            val room = rooms[channel]
+            if (room == null) {
+                result.completeExceptionally(IllegalArgumentException("Session not registered."))
+            } else {
+                synchronized(room) {
+                    val earliest = room.recentEvents.firstOrNull()
+                        ?.optJSONObject("payload")?.optLong("sequence", room.sequence + 1)
+                        ?: (room.sequence + 1)
+                    val reset = afterSequence < earliest - 1
+                    val events = JSONArray()
+                    if (!reset) {
+                        room.recentEvents.forEach { event ->
+                            val sequence = event.optJSONObject("payload")?.optLong("sequence", 0) ?: 0
+                            if (sequence > afterSequence) events.put(JSONObject(event.toString()))
+                        }
+                    }
+                    result.complete(JSONObject()
+                        .put("resetRequired", reset)
+                        .put("latestSequence", room.sequence)
+                        .put("events", events))
+                }
+            }
+        }
+        return result.get(5, TimeUnit.SECONDS)
+    }
+
     fun publishCurrentState(roomCode: String, action: String, commandId: String = UUID.randomUUID().toString()) {
         worker.execute {
             val channel = roomByCode[roomCode] ?: return@execute
@@ -199,6 +236,8 @@ class BingoHearthBridge(
                 .put("commandId", commandId)
                 .put("eventType", action)
                 .put("publicState", publicState))
+        room.recentEvents.addLast(JSONObject(event.toString()))
+        while (room.recentEvents.size > MAX_RECENT_EVENTS) room.recentEvents.removeFirst()
         publishFrame(room.channel, event)
     }
 
@@ -220,6 +259,7 @@ class BingoHearthBridge(
         const val GAME_ID = "bingo-family"
         const val PROTOCOL_VERSION = 1
         private const val MAX_DEDUPE_ENTRIES = 512
+        private const val MAX_RECENT_EVENTS = 256
 
         /** HMAC-SHA256 signature for a command. The bearer token itself is never sent on the shared channel. */
         fun signCommand(token: String, sessionId: String, eventId: String, payload: JSONObject): String {
