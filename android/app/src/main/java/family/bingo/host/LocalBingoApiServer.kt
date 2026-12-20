@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * This is an early integration surface, not an internet-facing server. Player and
  * host tokens are bearer credentials and must only be sent over a trusted local
- * network. The browser client will be added in a later slice.
+ * network. Serves the embedded browser join/play and host dashboards to devices on the trusted LAN.
  */
 class LocalBingoApiServer(
     private val authority: BingoSessionAuthority,
@@ -101,6 +101,10 @@ class LocalBingoApiServer(
                     offset += count
                 }
                 val body = if (length == 0) JSONObject() else JSONObject(String(bytes, StandardCharsets.UTF_8))
+                if (method == "GET" && path == "/api/network") {
+                    respond(client, 200, JSONObject().put("hostAddress", lanAddress()).put("port", port))
+                    return
+                }
                 if (method == "GET" && (path == "/" || path == "/host")) {
                     respondText(client, 200, readAsset("index.html"), "text/html; charset=utf-8")
                     return
