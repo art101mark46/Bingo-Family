@@ -36,18 +36,14 @@ Command payloads use `commandId`, `actorRole`, `action`, and (for player actions
 
 **Private tickets are never published to the shared Hearth channel.** Players retrieve their own ticket through the authenticated player snapshot endpoint. The shared event contains lobby/game phase, player roster, called numbers, remaining count and winners only.
 
-## What is not implemented yet
+## Current limitations
 
+- The sequence tracker is a reusable Android component, but no phone-friendly player application is wired to it yet.
 - Phone-friendly room creation/join UI, QR code, or served web client.
-- A reusable `BingoEventSequenceTracker` now applies contiguous events, ignores duplicates/old events, buffers out-of-order events, and fetches an authenticated snapshot when it detects a sequence gap. After applying the snapshot, it resumes with buffered events newer than the snapshot sequence. The caller supplies the authenticated snapshot request and applies the returned private player snapshot.
-- Persistence if Android kills the service/process.
 - Automatic number caller.
+- Persistence if Android kills the service/process; the current in-memory session is lost if the host process dies.
 - Physical-device interoperability testing.
-- No phone-friendly room creation/join UI, QR code, or served web client.
-- No automatic number caller.
-- No event replay or persistence if Android kills the service/process.
-- If Android kills the service/process, its in-memory sessions are lost.
-- No physical-device interoperability test has yet been completed.
+
 
 ## Run
 
