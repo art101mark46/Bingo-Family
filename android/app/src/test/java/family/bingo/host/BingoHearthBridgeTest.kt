@@ -33,8 +33,8 @@ class BingoHearthBridgeTest {
         bridge.registerPlayer(host.roomCode, second.playerId, second.playerToken, "second-device")
 
         try {
-            bridge.accept(channel, command(host.sessionId, "ready-first", "player", first.playerId, "ready")
-                .put("ready", true).let { wrap(host.sessionId, it) }, "first-device")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "ready-first", "player", first.playerId, "ready")
+                .put("ready", true), first.playerToken), "first-device")
             bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "ready-second", "player", second.playerId, "ready")
                 .put("ready", true), second.playerToken), "second-device")
             bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "start-1", "host", null, "start"), host.hostToken), "host-device")
