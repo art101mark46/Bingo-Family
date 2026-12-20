@@ -99,6 +99,7 @@ class HearthRelayClient(
                 if (frame.optInt("protocol") != PROTOCOL_VERSION) {
                     connected = false
                     onState("error", "Hearth protocol mismatch")
+                    manuallyClosed = true
                     webSocket.close(1002, "protocol mismatch")
                     return
                 }
@@ -131,8 +132,15 @@ class HearthRelayClient(
             "error" -> {
                 val id = frame.optString("id")
                 val message = "${frame.optString("code")}: ${frame.optString("message")}"
-                if (id.isNotBlank()) pending.remove(id)?.completeExceptionally(IllegalStateException(message))
-                else onState("error", message)
+                if (id.isNotBlank()) {
+                    pending.remove(id)?.completeExceptionally(IllegalStateException(message))
+                } else {
+                    onState("error", message)
+                    if (frame.optString("code") == "AUTH_FAILED" || frame.optString("code") == "PROTOCOL_MISMATCH") {
+                        manuallyClosed = true
+                        socket?.close(1008, "Hearth rejected the connection")
+                    }
+                }
             }
         }
     }
@@ -186,7 +194,7 @@ class HearthRelayClient(
         if (manuallyClosed) return
         reconnectAttempt += 1
         onState("reconnecting", reason)
-        val delay = minOf(5_000L, 250L shl minOf(reconnectAttempt - 1, 4))
+        val delay = minOf(5_000L, 250L * (1L shl minOf(reconnectAttempt - 1, 4)))
         reconnectTask?.cancel(false)
         reconnectTask = scheduler.schedule({ openSocket() }, delay, TimeUnit.MILLISECONDS)
     }
