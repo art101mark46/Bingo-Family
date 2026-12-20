@@ -30,6 +30,8 @@ export interface SessionGamePlayer {
   readonly markedNumbers?: readonly number[];
 }
 
+export type PublicGameState = Omit<GameState, "players"> & { readonly players: readonly Omit<SessionGamePlayer, "ticket" | "markedNumbers">[] };
+
 export interface SessionSnapshot {
   readonly protocolVersion: typeof NETWORK_PROTOCOL_VERSION;
   readonly roomCode: string;
@@ -65,7 +67,7 @@ export type ServerEvent =
   | { readonly type: "player.joined"; readonly player: SessionPlayer }
   | { readonly type: "player.updated"; readonly player: SessionPlayer }
   | { readonly type: "player.left"; readonly playerId: string }
-  | { readonly type: "game.updated"; readonly game: GameState }
+  | { readonly type: "game.updated"; readonly game: PublicGameState }
   | { readonly type: "session.closed"; readonly reason: string };
 
 export interface EventEnvelope<TEvent extends ServerEvent = ServerEvent> {
