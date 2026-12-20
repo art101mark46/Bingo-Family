@@ -35,13 +35,13 @@ class BingoHearthBridgeTest {
         try {
             bridge.accept(channel, command(host.sessionId, "ready-first", "player", first.playerId, "ready")
                 .put("ready", true).let { wrap(host.sessionId, it) }, "first-device")
-            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "ready-second", "player", second.playerId, "ready")
-                .put("ready", true)), "second-device")
-            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "start-1", "host", null, "start")), "host-device")
-            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw")), "host-device")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "ready-second", "player", second.playerId, "ready")
+                .put("ready", true), second.playerToken), "second-device")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "start-1", "host", null, "start"), host.hostToken), "host-device")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw"), host.hostToken), "host-device")
             assertTrue("Expected four published state events", fourEvents.await(3, TimeUnit.SECONDS))
 
-            val draw = wrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw"))
+            val draw = signedWrap(host.sessionId, command(host.sessionId, "draw-1", "host", null, "draw"), host.hostToken)
             bridge.accept(channel, draw, "host-device")
             Thread.sleep(150)
             assertEquals("A repeated command must not draw twice or publish twice", 4, published.size)
@@ -69,9 +69,9 @@ class BingoHearthBridgeTest {
         bridge.registerSession(host.roomCode, host.sessionId, host.hostToken, "host-device")
         bridge.registerPlayer(host.roomCode, player.playerId, player.playerToken, "player-device")
         try {
-            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "bad-host", "host", null, "start")), "attacker")
-            bridge.accept(channel, wrap(host.sessionId, command(host.sessionId, "bad-player", "player", player.playerId, "ready")
-                .put("ready", true)), "other-device")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "bad-host", "host", null, "start"), host.hostToken), "attacker")
+            bridge.accept(channel, signedWrap(host.sessionId, command(host.sessionId, "bad-player", "player", player.playerId, "ready")
+                .put("ready", true), player.playerToken), "other-device")
             Thread.sleep(200)
             assertTrue(published.isEmpty())
             assertFalse(authority.playerSnapshot(host.roomCode, player.playerId, player.playerToken).players.first().ready)
@@ -86,11 +86,15 @@ class BingoHearthBridgeTest {
         return payload
     }
 
-    private fun wrap(sessionId: String, payload: JSONObject) = JSONObject()
-        .put("kind", "command")
-        .put("version", BingoHearthBridge.PROTOCOL_VERSION)
-        .put("gameId", BingoHearthBridge.GAME_ID)
-        .put("sessionId", sessionId)
-        .put("eventId", UUID.randomUUID().toString())
-        .put("payload", payload)
+    private fun signedWrap(sessionId: String, payload: JSONObject, token: String): JSONObject {
+        val eventId = UUID.randomUUID().toString()
+        payload.put("auth", BingoHearthBridge.signCommand(token, sessionId, eventId, payload))
+        return JSONObject()
+            .put("kind", "command")
+            .put("version", BingoHearthBridge.PROTOCOL_VERSION)
+            .put("gameId", BingoHearthBridge.GAME_ID)
+            .put("sessionId", sessionId)
+            .put("eventId", eventId)
+            .put("payload", payload)
+    }
 }
