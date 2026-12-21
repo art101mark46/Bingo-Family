@@ -242,6 +242,7 @@ class BingoSessionAuthority(
         session.calledNumbersDisplay = calledNumbersDisplay
         session.winningRuleset = winningRuleset
         session.playerBoardMode = playerBoardMode
+        session.game = session.game.copy(winningRuleset = winningRuleset, winningStage = if (winningRuleset == "BINGO_ONLY") WinType.FULL_HOUSE else WinType.LINE)
     }
 
     @Synchronized
