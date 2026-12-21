@@ -335,7 +335,7 @@ class BingoSessionAuthority(
         val continuing = session.players.values.filter { session.rematchVotes[it.id] == true }
         check(continuing.size >= 2) { "At least two players must choose to continue." }
         val nextPlayers = linkedMapOf<String, PlayerRecord>()
-        var nextGame = engine.createGame(session.game.allowMultipleWinners)
+        var nextGame = engine.createGame(session.game.allowMultipleWinners, session.winningRuleset)
         val existing = mutableSetOf<String>()
         continuing.forEach { player ->
             val tickets = generateUniqueTickets(
