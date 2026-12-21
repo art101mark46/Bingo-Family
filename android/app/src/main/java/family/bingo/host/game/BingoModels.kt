@@ -36,6 +36,7 @@ data class GameState(
     val winnerIds: List<String> = emptyList(),
     val allowMultipleWinners: Boolean = true,
     val winningStage: WinType = WinType.LINE,
+    val winningRuleset: String = "TRADITIONAL",
 )
 data class ClaimValidation(
     val valid: Boolean,

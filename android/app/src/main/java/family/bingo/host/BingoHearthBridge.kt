@@ -230,6 +230,8 @@ class BingoHearthBridge(
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
             .put("winningStage", snapshot.winningStage.name)
+            .put("winningRuleset", snapshot.winningRuleset)
+            .put("playerBoardMode", snapshot.playerBoardMode)
             .put("rematchVotes", JSONObject(snapshot.rematchVotes))
             .put("pendingClaim", snapshot.pendingClaim?.let { claim ->
                 JSONObject().put("playerId", claim.playerId)

@@ -82,6 +82,26 @@ class BingoEngineTest {
         assertFalse(wrongStage.pendingClaim!!.valid)
     }
 
+    @Test fun playerCanClaimTwoLinesDirectlyBeforeSingleLineClaim() {
+        val (initial, player) = playingState()
+        var game = initial
+        player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
+        val claim = engine.submitClaim(game, player.id, WinType.TWO_LINES, 1L, player.ticket.id, listOf(0, 1))
+        assertTrue(claim.pendingClaim!!.valid)
+        val resolved = engine.resolveClaim(claim, true)
+        assertEquals(WinType.FULL_HOUSE, resolved.winningStage)
+        assertEquals(GamePhase.PLAYING, resolved.phase)
+    }
+
+    @Test fun bingoOnlyRulesetStartsAtFullHouseAndCompletesOnBingo() {
+        val player = BingoPlayer("p1", "Player One", engine.generateTicket("ticket-1"))
+        var game = engine.startGame(engine.setReady(engine.addPlayer(engine.createGame(winningRuleset = "BINGO_ONLY"), player)))
+        assertEquals(WinType.FULL_HOUSE, game.winningStage)
+        player.ticket.rows.flatten().filterNotNull().forEach { game = engine.drawNumber(game, it) }
+        game = engine.resolveClaim(engine.submitClaim(game, player.id, WinType.FULL_HOUSE, 1L, player.ticket.id), true)
+        assertEquals(GamePhase.COMPLETED, game.phase)
+    }
+
     @Test fun singleWinnerGameCompletesAfterAcceptedClaim() {
         val player = BingoPlayer("p1", "Player One", engine.generateTicket("ticket-1"))
         var game = engine.startGame(engine.setReady(engine.addPlayer(engine.createGame(false), player)))

@@ -105,6 +105,13 @@ class LocalBingoApiServer(
                     respond(client, 200, JSONObject().put("hostAddress", lanAddress()).put("port", port))
                     return
                 }
+                if (method == "GET" && path == "/display") {
+                    val roomCode = Regex("(?:^|&)room=([0-9]{6})(?:&|$)").find(uri.rawQuery ?: "")?.groupValues?.get(1)
+                        ?: throw IllegalArgumentException("Display URL needs a six-digit room code.")
+                    val page = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bingo Family Display</title><style>body{margin:0;background:#101b38;color:white;font-family:system-ui;text-align:center}main{padding:3vh 3vw}.room{font-size:2vw;opacity:.7}.number{font-size:min(32vw,42vh);font-weight:900;line-height:1.1;color:#facc15}.list{display:flex;flex-wrap:wrap;justify-content:center;gap:1vw}.list span{font-size:3vw;background:#26375e;border-radius:12px;padding:1vw 1.5vw}</style></head><body><main><div class="room">BINGO FAMILY · ROOM $roomCode</div><div id="number" class="number">—</div><div id="remaining"></div><h2>Numbers called</h2><div id="list" class="list"></div></main><script>async function update(){try{const r=await fetch('/api/rooms/$roomCode/display');if(!r.ok)return;const d=await r.json();document.querySelector('#number').textContent=d.calledNumbers?.at(-1)??'—';document.querySelector('#remaining').textContent=d.remainingCount+' remaining';document.querySelector('#list').innerHTML=[...(d.calledNumbers||[])].reverse().map(n=>'<span>'+n+'</span>').join('')}catch(e){}}update();setInterval(update,1000)</script></body></html>"""
+                    respondText(client, 200, page, "text/html; charset=utf-8")
+                    return
+                }
                 if (method == "GET" && (path == "/" || path == "/host")) {
                     respondText(client, 200, readAsset("index.html"), "text/html; charset=utf-8")
                     return
@@ -131,6 +138,15 @@ class LocalBingoApiServer(
 
     @Synchronized
     private fun route(method: String, path: String, body: JSONObject, rawQuery: String? = null): JSONObject {
+        val displayMatch = Regex("^/api/rooms/([0-9]{6})/display$").matchEntire(path)
+        if (method == "GET" && displayMatch != null) {
+            val snapshot = authority.publicDisplaySnapshot(displayMatch.groupValues[1])
+            return JSONObject()
+                .put("calledNumbers", JSONArray(snapshot.calledNumbers))
+                .put("remainingCount", snapshot.remainingCount)
+                .put("phase", snapshot.phase.name)
+        }
+
         if (method == "GET" && path == "/health") {
             return JSONObject()
                 .put("ok", HostStatus.running.get())
@@ -159,6 +175,8 @@ class LocalBingoApiServer(
                 cardCount = body.optInt("cardCount", 1),
                 highlightCalledNumbers = body.optBoolean("highlightCalledNumbers", true),
                 calledNumbersDisplay = body.optString("calledNumbersDisplay", "ROLLING"),
+                winningRuleset = body.optString("winningRuleset", "TRADITIONAL"),
+                playerBoardMode = body.optString("playerBoardMode", "STANDARD"),
             )
             val channel = "bf1.${credentials.sessionId}"
             try {
@@ -302,6 +320,8 @@ class LocalBingoApiServer(
                     roomCode, body.optString("hostToken", ""),
                     body.optBoolean("highlightCalledNumbers", true),
                     body.optString("calledNumbersDisplay", "ROLLING"),
+                    body.optString("winningRuleset", "TRADITIONAL"),
+                    body.optString("playerBoardMode", "STANDARD"),
                 )
                 bridge.publishCurrentState(roomCode, "settings")
             }
@@ -312,7 +332,7 @@ class LocalBingoApiServer(
                 bridge.unregisterSession(roomCode)
                 if (HostStatus.activeRoomCode.get() == roomCode) {
                     val channel = HostStatus.activeChannel.get()
-                    if (channel.isNotBlank()) relay.unsubscribe(channel)
+                    if (channel.isNotBlank()) runCatching { relay.unsubscribe(channel) }
                     HostStatus.activeRoomCode.set("")
                     HostStatus.activeChannel.set("")
                 }
@@ -369,6 +389,8 @@ class LocalBingoApiServer(
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
             .put("winningStage", snapshot.winningStage.name)
+            .put("winningRuleset", snapshot.winningRuleset)
+            .put("playerBoardMode", snapshot.playerBoardMode)
             .put("rematchVotes", JSONObject(snapshot.rematchVotes))
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->

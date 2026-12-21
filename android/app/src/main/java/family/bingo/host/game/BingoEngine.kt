@@ -10,8 +10,8 @@ import java.util.UUID
  * Keep behaviour aligned with packages/bingo-engine/src in the TypeScript workspace.
  */
 class BingoEngine(private val random: Random = Random.Default) {
-    fun createGame(allowMultipleWinners: Boolean = true) =
-        GameState(allowMultipleWinners = allowMultipleWinners)
+    fun createGame(allowMultipleWinners: Boolean = true, winningRuleset: String = "TRADITIONAL") =
+        GameState(allowMultipleWinners = allowMultipleWinners, winningRuleset = winningRuleset, winningStage = if (winningRuleset == "BINGO_ONLY") WinType.FULL_HOUSE else WinType.LINE)
 
     fun generateTicket(id: String = UUID.randomUUID().toString()): BingoTicket {
         val doubledColumns = (0..8).shuffled(random).take(6).toSet()
@@ -166,7 +166,8 @@ class BingoEngine(private val random: Random = Random.Default) {
     ): ClaimValidation {
         val player = state.players.find { it.id == playerId }
             ?: return ClaimValidation(false, null, "Player not found.")
-        if (requested != state.winningStage) {
+        if (requested == WinType.LINE && state.winningStage != WinType.LINE ||
+            requested == WinType.TWO_LINES && state.winningStage == WinType.FULL_HOUSE) {
             return ClaimValidation(false, null, "The next winning condition is ${state.winningStage.name.replace("_", " ")}.")
         }
         val candidates = player.tickets.filter { ticketId == null || it.id == ticketId }
@@ -216,7 +217,7 @@ class BingoEngine(private val random: Random = Random.Default) {
         if (accepted) check(claim.valid) { claim.validationMessage ?: "This claim has not been verified." }
         val winner = claim.playerId
         val winners = if (winner in state.winnerIds) state.winnerIds else state.winnerIds + winner
-        val nextStage = when (state.winningStage) {
+        val nextStage = if (state.winningRuleset == "BINGO_ONLY" || claim.winType == WinType.FULL_HOUSE) null else when (claim.winType) {
             WinType.LINE -> WinType.TWO_LINES
             WinType.TWO_LINES -> WinType.FULL_HOUSE
             WinType.FULL_HOUSE -> null
