@@ -55,6 +55,8 @@ data class PlayerSessionSnapshot(
     val allowMultipleWinners: Boolean = true,
     val pendingClaim: PendingClaim? = null,
     val winningStage: WinType = WinType.LINE,
+    val winningRuleset: String = "TRADITIONAL",
+    val playerBoardMode: String = "STANDARD",
     val rematchVotes: Map<String, Boolean> = emptyMap(),
 )
 
@@ -87,6 +89,8 @@ class BingoSessionAuthority(
         var game: GameState,
         var highlightCalledNumbers: Boolean = true,
         var calledNumbersDisplay: String = "ROLLING",
+        var winningRuleset: String = "TRADITIONAL",
+        var playerBoardMode: String = "STANDARD",
         val rematchVotes: MutableMap<String, Boolean> = linkedMapOf(),
     )
 
@@ -100,6 +104,8 @@ class BingoSessionAuthority(
         cardCount: Int = 1,
         highlightCalledNumbers: Boolean = true,
         calledNumbersDisplay: String = "ROLLING",
+        winningRuleset: String = "TRADITIONAL",
+        playerBoardMode: String = "STANDARD",
     ): HostCredentials {
         require(validName(hostName)) { "Host name must be between 1 and 32 characters." }
         var code: String
@@ -110,7 +116,9 @@ class BingoSessionAuthority(
         val hostId = UUID.randomUUID().toString()
         val hostToken = newToken()
         val players = linkedMapOf<String, PlayerRecord>()
-        var game = engine.createGame(allowMultipleWinners)
+        require(winningRuleset in setOf("TRADITIONAL", "BINGO_ONLY")) { "Unknown winning ruleset." }
+        require(playerBoardMode in setOf("STANDARD", "TICKET_ONLY")) { "Unknown player board mode." }
+        var game = engine.createGame(allowMultipleWinners, winningRuleset)
         var playerId: String? = null
         var playerToken: String? = null
         require(cardCount in 1..12) { "Choose between 1 and 12 bingo cards." }
@@ -138,6 +146,8 @@ class BingoSessionAuthority(
             game = game,
             highlightCalledNumbers = highlightCalledNumbers,
             calledNumbersDisplay = calledNumbersDisplay,
+            winningRuleset = winningRuleset,
+            playerBoardMode = playerBoardMode,
         )
         return HostCredentials(code, sessionId, hostId, hostToken, participation, playerId, playerToken)
     }
@@ -220,13 +230,18 @@ class BingoSessionAuthority(
     @Synchronized
     fun configureDisplay(
         roomCode: String, hostToken: String, highlightCalledNumbers: Boolean, calledNumbersDisplay: String,
+        winningRuleset: String = "TRADITIONAL", playerBoardMode: String = "STANDARD",
     ) {
         val session = session(roomCode)
         authenticateHost(session, hostToken)
         check(session.game.phase == GamePhase.LOBBY) { "Game options can only be changed before the game starts." }
         require(calledNumbersDisplay in setOf("ROLLING", "RECENT_GRID", "FULL_GRID")) { "Unknown called-number display." }
+        require(winningRuleset in setOf("TRADITIONAL", "BINGO_ONLY")) { "Unknown winning ruleset." }
+        require(playerBoardMode in setOf("STANDARD", "TICKET_ONLY")) { "Unknown player board mode." }
         session.highlightCalledNumbers = highlightCalledNumbers
         session.calledNumbersDisplay = calledNumbersDisplay
+        session.winningRuleset = winningRuleset
+        session.playerBoardMode = playerBoardMode
     }
 
     @Synchronized
@@ -294,6 +309,8 @@ class BingoSessionAuthority(
             allowMultipleWinners = session.game.allowMultipleWinners,
             pendingClaim = session.game.pendingClaim,
             winningStage = session.game.winningStage,
+            winningRuleset = session.winningRuleset,
+            playerBoardMode = session.playerBoardMode,
             rematchVotes = session.rematchVotes.toMap(),
         )
     }
