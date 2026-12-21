@@ -159,6 +159,8 @@ class LocalBingoApiServer(
                 cardCount = body.optInt("cardCount", 1),
                 highlightCalledNumbers = body.optBoolean("highlightCalledNumbers", true),
                 calledNumbersDisplay = body.optString("calledNumbersDisplay", "ROLLING"),
+                winningRuleset = body.optString("winningRuleset", "TRADITIONAL"),
+                playerBoardMode = body.optString("playerBoardMode", "STANDARD"),
             )
             val channel = "bf1.${credentials.sessionId}"
             try {
@@ -302,6 +304,8 @@ class LocalBingoApiServer(
                     roomCode, body.optString("hostToken", ""),
                     body.optBoolean("highlightCalledNumbers", true),
                     body.optString("calledNumbersDisplay", "ROLLING"),
+                    body.optString("winningRuleset", "TRADITIONAL"),
+                    body.optString("playerBoardMode", "STANDARD"),
                 )
                 bridge.publishCurrentState(roomCode, "settings")
             }
@@ -369,6 +373,8 @@ class LocalBingoApiServer(
             .put("calledNumbersDisplay", snapshot.calledNumbersDisplay)
             .put("allowMultipleWinners", snapshot.allowMultipleWinners)
             .put("winningStage", snapshot.winningStage.name)
+            .put("winningRuleset", snapshot.winningRuleset)
+            .put("playerBoardMode", snapshot.playerBoardMode)
             .put("rematchVotes", JSONObject(snapshot.rematchVotes))
         snapshot.yourPlayerId?.let { response.put("yourPlayerId", it) }
         snapshot.yourTicket?.let { ticket ->
