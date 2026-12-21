@@ -95,7 +95,7 @@ function saveLayout(){const next={rows:Number($("#layoutRows").value),columns:Nu
 content.querySelectorAll("[data-row-select]").forEach(b=>b.addEventListener("click",()=>{const id=b.dataset.ticket,rows=selectedRows[id]||[],n=Number(b.dataset.rowSelect),stage=snap.winningStage||"LINE";selectedRows[id]=rows.includes(n)?rows.filter(x=>x!==n):([...rows,n].slice(-2));renderPlayer()}));
 content.querySelectorAll("[data-number]").forEach(b=>b.addEventListener("click",async()=>{if(b.disabled||busy)return;busy=true;b.disabled=true;try{await call("/api/rooms/"+room+"/mark",{playerId:c.playerId,playerToken:c.playerToken,number:Number(b.dataset.number),ticketId:b.dataset.ticket,marked:!new Set(marksByTicket[b.dataset.ticket]||[]).has(Number(b.dataset.number))});await refresh()}catch(e){connectionFailure();say(e.message,true)}finally{busy=false}}));
 async function submitChosenClaim(ticketId,winType){
-const rows=selectedRows[ticketId]||[];
+const selected=selectedRows[ticketId]||[],rows=winType==="LINE"?selected.slice(0,1):selected;
 if(winType==="LINE"&&rows.length!==1){say("Select the completed row you are claiming.",true);return}
 if(winType==="TWO_LINES"&&rows.length!==2){say("Select the two completed rows on this card.",true);return}
 busy=true;try{await call("/api/rooms/"+room+"/claim",{playerId:c.playerId,playerToken:c.playerToken,winType,ticketId,rowIndices:rows});document.querySelector("#claimChoice")?.remove();await refresh();say("Claim submitted. The game is paused while the host checks it.")}catch(e){say(e.message,true)}finally{busy=false}
