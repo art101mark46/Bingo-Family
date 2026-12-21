@@ -271,6 +271,9 @@ class BingoSessionAuthority(
     }
 
     @Synchronized
+    fun publicDisplaySnapshot(roomCode: String): PlayerSessionSnapshot = buildSnapshot(session(roomCode), null)
+
+    @Synchronized
     fun hostSnapshot(roomCode: String, hostToken: String): PlayerSessionSnapshot {
         val session = session(roomCode)
         authenticateHost(session, hostToken)
