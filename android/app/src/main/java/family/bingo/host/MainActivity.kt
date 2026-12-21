@@ -112,6 +112,10 @@ class MainActivity : Activity() {
         "Use Open host dashboard to create a room and display its QR invite.\n" +
         "Players scan the QR code using the same Wi-Fi network."
 
+    companion object {
+        private const val LOCAL_HEARTH_URL = "ws://127.0.0.1:8080"
+    }
+
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
