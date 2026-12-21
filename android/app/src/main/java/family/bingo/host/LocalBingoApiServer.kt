@@ -332,7 +332,7 @@ class LocalBingoApiServer(
                 bridge.unregisterSession(roomCode)
                 if (HostStatus.activeRoomCode.get() == roomCode) {
                     val channel = HostStatus.activeChannel.get()
-                    if (channel.isNotBlank()) relay.unsubscribe(channel)
+                    if (channel.isNotBlank()) runCatching { relay.unsubscribe(channel) }
                     HostStatus.activeRoomCode.set("")
                     HostStatus.activeChannel.set("")
                 }
