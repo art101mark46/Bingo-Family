@@ -10,8 +10,8 @@ import java.util.UUID
  * Keep behaviour aligned with packages/bingo-engine/src in the TypeScript workspace.
  */
 class BingoEngine(private val random: Random = Random.Default) {
-    fun createGame(allowMultipleWinners: Boolean = true) =
-        GameState(allowMultipleWinners = allowMultipleWinners)
+    fun createGame(allowMultipleWinners: Boolean = true, winningRuleset: String = "TRADITIONAL") =
+        GameState(allowMultipleWinners = allowMultipleWinners, winningRuleset = winningRuleset, winningStage = if (winningRuleset == "BINGO_ONLY") WinType.FULL_HOUSE else WinType.LINE)
 
     fun generateTicket(id: String = UUID.randomUUID().toString()): BingoTicket {
         val doubledColumns = (0..8).shuffled(random).take(6).toSet()
@@ -216,7 +216,7 @@ class BingoEngine(private val random: Random = Random.Default) {
         if (accepted) check(claim.valid) { claim.validationMessage ?: "This claim has not been verified." }
         val winner = claim.playerId
         val winners = if (winner in state.winnerIds) state.winnerIds else state.winnerIds + winner
-        val nextStage = when (state.winningStage) {
+        val nextStage = if (state.winningRuleset == "BINGO_ONLY") null else when (state.winningStage) {
             WinType.LINE -> WinType.TWO_LINES
             WinType.TWO_LINES -> WinType.FULL_HOUSE
             WinType.FULL_HOUSE -> null
