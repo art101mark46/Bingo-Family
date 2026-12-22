@@ -96,9 +96,12 @@ class AutomaticCallerController(
     @Synchronized
     fun stop(roomCode: String? = null) {
         if (roomCode != null && activeRoom != roomCode) return
+        val stoppedRoom = activeRoom
         task?.cancel(false)
         task = null
         activeRoom = null
+        waitingSinceMs = null
+        stoppedRoom?.let { report(it, "Automatic calling stopped") }
     }
 
     fun isRunning(): Boolean = activeRoom != null
