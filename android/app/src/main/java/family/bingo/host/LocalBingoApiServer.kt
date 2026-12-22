@@ -250,6 +250,12 @@ class LocalBingoApiServer(
         if (method != "POST") throw NoSuchElementException("Endpoint not found.")
 
         when (action) {
+            "card-ready" -> {
+                val waiting = authority.acknowledgeCardsVisible(
+                    roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
+                )
+                return JSONObject().put("ok", true).put("playersStillLoading", waiting)
+            }
             "ready" -> {
                 authority.setPlayerReady(roomCode, body.optString("playerId", ""), body.optString("playerToken", ""),
                     body.optBoolean("ready", false))
