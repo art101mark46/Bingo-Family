@@ -373,6 +373,7 @@ class BingoSessionAuthority(
         }
         session.players.clear()
         session.players.putAll(nextPlayers)
+        session.cardsVisiblePlayers.clear()
         session.rematchVotes.clear()
         session.game = nextGame
     }
