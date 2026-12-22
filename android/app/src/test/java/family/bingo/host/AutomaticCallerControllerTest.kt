@@ -56,7 +56,7 @@ class AutomaticCallerControllerTest {
         val caller = AutomaticCallerController(
             authority,
             { _, _ -> },
-            onStatus = statuses::add,
+            onStatus = { statuses.add(it) },
             canCall = { false },
             cardReadyTimeoutMs = 1_000,
         )
