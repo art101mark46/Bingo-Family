@@ -25,6 +25,30 @@ class AutomaticCallerControllerTest {
         }
     }
 
+    @Test fun waitsForEveryPlayerToDisplayTheirCardsBeforeFirstAutomaticNumber() {
+        val authority = BingoSessionAuthority()
+        val host = authority.createSession("Host", HostParticipation.HOST_ONLY)
+        val first = authority.joinSession(host.roomCode, "Player")
+        val second = authority.joinSession(host.roomCode, "Player 2")
+        listOf(first, second).forEach { authority.setPlayerReady(host.roomCode, it.playerId, it.playerToken, true) }
+        authority.startGame(host.roomCode, host.hostToken)
+        val published = CopyOnWriteArrayList<String>()
+        val caller = AutomaticCallerController(authority, { room, reason -> published.add("$room:$reason") },
+            canCall = authority::allPlayerCardsVisible)
+        try {
+            caller.start(host.roomCode, host.hostToken, 1_000)
+            Thread.sleep(1_200)
+            assertEquals(0, authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size)
+            assertTrue(published.isEmpty())
+            authority.acknowledgeCardsVisible(host.roomCode, first.playerId, first.playerToken)
+            Thread.sleep(1_100)
+            assertEquals(0, authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size)
+            authority.acknowledgeCardsVisible(host.roomCode, second.playerId, second.playerToken)
+            await { authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size == 1 }
+            assertEquals(listOf("${host.roomCode}:automatic-draw"), published.toList())
+        } finally { caller.close() }
+    }
+
     @Test fun pausedGameDoesNotDrawAndResumesOnHostResume() {
         val authority = BingoSessionAuthority()
         val credentials = createPlayingRoom(authority)

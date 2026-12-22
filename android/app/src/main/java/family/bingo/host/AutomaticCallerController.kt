@@ -16,6 +16,7 @@ class AutomaticCallerController(
     private val authority: BingoSessionAuthority,
     private val publishState: (String, String) -> Unit,
     private val onStatus: (String) -> Unit = {},
+    private val canCall: (String) -> Boolean = { true },
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(),
 ) : Closeable {
     @Volatile private var activeRoom: String? = null
@@ -48,6 +49,10 @@ class AutomaticCallerController(
                 snapshot.phase == GamePhase.COMPLETED || snapshot.remainingCount == 0 -> {
                     stop(roomCode)
                     onStatus("Automatic calling finished")
+                }
+                snapshot.phase == GamePhase.PLAYING && !canCall(roomCode) -> {
+                    // Wait until every player has rendered a private ticket before the first draw.
+                    onStatus("Waiting for players to display their bingo cards")
                 }
                 snapshot.phase == GamePhase.PLAYING -> {
                     authority.drawNextNumber(roomCode, hostToken)

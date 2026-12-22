@@ -92,6 +92,7 @@ class BingoSessionAuthority(
         var winningRuleset: String = "TRADITIONAL",
         var playerBoardMode: String = "STANDARD",
         val rematchVotes: MutableMap<String, Boolean> = linkedMapOf(),
+        val cardsVisiblePlayers: MutableSet<String> = linkedSetOf(),
     )
 
     private val sessions = linkedMapOf<String, Session>()
@@ -192,7 +193,27 @@ class BingoSessionAuthority(
         check(session.players.size >= 2) { "At least two players are required to start." }
         check(session.players.values.all { it.ready }) { "Every player must be ready before the game starts." }
         if (session.game.phase == GamePhase.LOBBY) session.game = engine.setReady(session.game)
+        session.cardsVisiblePlayers.clear()
         session.game = engine.startGame(session.game)
+    }
+
+    @Synchronized
+    fun acknowledgeCardsVisible(roomCode: String, playerId: String, playerToken: String): Int {
+        val session = session(roomCode)
+        val player = authenticatePlayer(session, playerId, playerToken)
+        check(session.game.phase == GamePhase.PLAYING || session.game.phase == GamePhase.PAUSED) {
+            "Bingo cards can only be acknowledged after the game starts."
+        }
+        val tickets = session.game.players.firstOrNull { it.id == player.id }?.tickets.orEmpty()
+        check(tickets.isNotEmpty()) { "No bingo cards are available for this player." }
+        session.cardsVisiblePlayers.add(player.id)
+        return session.players.size - session.cardsVisiblePlayers.size
+    }
+
+    @Synchronized
+    fun allPlayerCardsVisible(roomCode: String): Boolean {
+        val session = sessions[roomCode] ?: return false
+        return session.players.isNotEmpty() && session.players.keys.all { it in session.cardsVisiblePlayers }
     }
 
     @Synchronized
@@ -352,6 +373,7 @@ class BingoSessionAuthority(
         }
         session.players.clear()
         session.players.putAll(nextPlayers)
+        session.cardsVisiblePlayers.clear()
         session.rematchVotes.clear()
         session.game = nextGame
     }

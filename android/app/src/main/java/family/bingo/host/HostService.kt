@@ -73,7 +73,7 @@ class HostService : Service() {
         )
         gameBridge = BingoHearthBridge(sessionAuthority) { channel, message -> hearth.publish(channel, message) }
         bridge = gameBridge
-        val caller = AutomaticCallerController(sessionAuthority, { roomCode, reason -> gameBridge.publishCurrentState(roomCode, reason) })
+        val caller = AutomaticCallerController(sessionAuthority, { roomCode, reason -> gameBridge.publishCurrentState(roomCode, reason) }, canCall = { roomCode -> sessionAuthority.allPlayerCardsVisible(roomCode) })
         automaticCaller = caller
         relay = hearth.also { it.connect() }
         if (api == null) api = LocalBingoApiServer(sessionAuthority, hearth, gameBridge, caller, { asset -> assets.open(asset).bufferedReader().use { it.readText() } }).also { it.start() }
