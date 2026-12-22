@@ -33,7 +33,7 @@ class AutomaticCallerControllerTest {
         listOf(first, second).forEach { authority.setPlayerReady(host.roomCode, it.playerId, it.playerToken, true) }
         authority.startGame(host.roomCode, host.hostToken)
         val published = CopyOnWriteArrayList<String>()
-        val caller = AutomaticCallerController(authority, { room, reason -> published.add("$"+"room:$"+"reason") },
+        val caller = AutomaticCallerController(authority, { room, reason -> published.add("$room:$reason") },
             canCall = authority::allPlayerCardsVisible)
         try {
             caller.start(host.roomCode, host.hostToken, 1_000)
@@ -45,7 +45,7 @@ class AutomaticCallerControllerTest {
             assertEquals(0, authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size)
             authority.acknowledgeCardsVisible(host.roomCode, second.playerId, second.playerToken)
             await { authority.hostSnapshot(host.roomCode, host.hostToken).calledNumbers.size == 1 }
-            assertEquals(listOf("$"+"{host.roomCode}:automatic-draw"), published.toList())
+            assertEquals(listOf("${host.roomCode}:automatic-draw"), published.toList())
         } finally { caller.close() }
     }
 
