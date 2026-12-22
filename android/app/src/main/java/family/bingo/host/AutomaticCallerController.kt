@@ -17,10 +17,23 @@ class AutomaticCallerController(
     private val publishState: (String, String) -> Unit,
     private val onStatus: (String) -> Unit = {},
     private val canCall: (String) -> Boolean = { true },
+    private val cardReadyTimeoutMs: Long = CARD_READY_TIMEOUT_MS,
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(),
 ) : Closeable {
     @Volatile private var activeRoom: String? = null
     @Volatile private var task: ScheduledFuture<*>? = null
+    @Volatile private var waitingSinceMs: Long? = null
+    @Volatile private var lastStatusRoom: String? = null
+    @Volatile private var lastStatusText: String = "Automatic caller idle"
+
+    private fun report(roomCode: String, message: String) {
+        lastStatusRoom = roomCode
+        lastStatusText = message
+        onStatus(message)
+    }
+
+    @Synchronized
+    fun status(roomCode: String): String = if (lastStatusRoom == roomCode) lastStatusText else "Automatic caller idle"
 
     @Synchronized
     fun start(roomCode: String, hostToken: String, intervalMs: Long) {
@@ -32,13 +45,15 @@ class AutomaticCallerController(
         check(snapshot.remainingCount > 0) { "There are no numbers left to call." }
         stop()
         activeRoom = roomCode
+        waitingSinceMs = null
+        report(roomCode, "Automatic caller started; waiting for player cards if needed.")
         task = scheduler.scheduleWithFixedDelay(
             { tick(roomCode, hostToken) },
             intervalMs,
             intervalMs,
             TimeUnit.MILLISECONDS,
         )
-        onStatus("Automatic calling every ${intervalMs / 1000.0} seconds")
+        report(roomCode, "Automatic calling every ${intervalMs / 1000.0} seconds")
     }
 
     private fun tick(roomCode: String, hostToken: String) {
@@ -48,13 +63,23 @@ class AutomaticCallerController(
             when {
                 snapshot.phase == GamePhase.COMPLETED || snapshot.remainingCount == 0 -> {
                     stop(roomCode)
-                    onStatus("Automatic calling finished")
+                    report(roomCode, "Automatic calling finished")
                 }
                 snapshot.phase == GamePhase.PLAYING && !canCall(roomCode) -> {
-                    // Wait until every player has rendered a private ticket before the first draw.
-                    onStatus("Waiting for players to display their bingo cards")
+                    // Wait for every player's rendered-ticket acknowledgement, but never wait forever.
+                    val now = System.currentTimeMillis()
+                    val started = waitingSinceMs ?: now.also { waitingSinceMs = it }
+                    if (now - started >= cardReadyTimeoutMs) {
+                        stop(roomCode)
+                        report(roomCode, "Automatic calling stopped: a player did not display their bingo cards within ${cardReadyTimeoutMs / 1000} seconds. Check their connection and start automatic calling again.")
+                    } else {
+                        val remaining = ((cardReadyTimeoutMs - (now - started)).coerceAtLeast(0) / 1000)
+                        report(roomCode, "Waiting for players to display their bingo cards (${remaining}s remaining)")
+                    }
                 }
                 snapshot.phase == GamePhase.PLAYING -> {
+                    waitingSinceMs = null
+                    report(roomCode, "Automatic calling is running")
                     authority.drawNextNumber(roomCode, hostToken)
                     publishState(roomCode, "automatic-draw")
                 }
@@ -64,7 +89,7 @@ class AutomaticCallerController(
             }
         } catch (error: Exception) {
             stop(roomCode)
-            onStatus("Automatic calling stopped: ${error.message ?: "host error"}")
+            report(roomCode, "Automatic calling stopped: ${error.message ?: "host error"}")
         }
     }
 
@@ -86,5 +111,6 @@ class AutomaticCallerController(
     companion object {
         const val MIN_INTERVAL_MS = 1_000L
         const val MAX_INTERVAL_MS = 60_000L
+        const val CARD_READY_TIMEOUT_MS = 60_000L
     }
 }
