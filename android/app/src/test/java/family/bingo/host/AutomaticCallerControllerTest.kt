@@ -49,6 +49,28 @@ class AutomaticCallerControllerTest {
         } finally { caller.close() }
     }
 
+    @Test fun stopsAutomaticCallingWhenPlayerCardsNeverBecomeVisible() {
+        val authority = BingoSessionAuthority()
+        val credentials = createPlayingRoom(authority)
+        val statuses = CopyOnWriteArrayList<String>()
+        val caller = AutomaticCallerController(
+            authority,
+            { _, _ -> },
+            onStatus = { statuses.add(it) },
+            canCall = { false },
+            cardReadyTimeoutMs = 1_000,
+        )
+        try {
+            caller.start(credentials.first, credentials.second, 1_000)
+            await { !caller.isRunning() }
+            assertTrue(statuses.any { it.contains("did not display their bingo cards") })
+            assertTrue(caller.status(credentials.first).contains("did not display their bingo cards"))
+            assertEquals(0, authority.hostSnapshot(credentials.first, credentials.second).calledNumbers.size)
+        } finally {
+            caller.close()
+        }
+    }
+
     @Test fun pausedGameDoesNotDrawAndResumesOnHostResume() {
         val authority = BingoSessionAuthority()
         val credentials = createPlayingRoom(authority)

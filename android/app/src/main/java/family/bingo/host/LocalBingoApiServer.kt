@@ -217,6 +217,11 @@ class LocalBingoApiServer(
                 ?: throw IllegalArgumentException("A numeric after cursor is required.")
             return bridge.eventsAfter(roomCode, after)
         }
+        if (method == "GET" && action == "auto-call-status") {
+            return JSONObject()
+                .put("running", automaticCaller.isRunning())
+                .put("status", automaticCaller.status(roomCode))
+        }
         if (method == "POST" && action == "join") {
             val credentials = authority.joinSession(roomCode, body.optString("playerName", ""), body.optInt("cardCount", 1))
             bridge.publishCurrentState(roomCode, "player-joined")
